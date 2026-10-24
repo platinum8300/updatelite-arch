@@ -32,8 +32,37 @@ test_modules_disable() {
     cleanup_journal || exit 1
 }
 
+# Test 3: the package cache is cleaned whatever the locale
+#
+# pacman only accepts translated answers, so piping "yes" into -Sc reads as
+# "no" under a Spanish locale ([S/n]) and nothing was ever removed there.
+test_cache_clean_locale_independent() {
+    local stub_dir
+    stub_dir=$(mktemp -d)
+    trap 'rm -rf "$stub_dir"' RETURN
+
+    sudo() {
+        case "$1" in
+            du) echo "0 /var/cache/pacman/pkg/" ;;
+            pacman) echo "$*" >> "$stub_dir/calls" ;;
+        esac
+    }
+    detect_aur_helper() { echo paru; }
+    paru() { echo "paru $*" >> "$stub_dir/calls"; }
+
+    CLEANUP_CACHE=true
+    cleanup_cache >/dev/null 2>&1 || exit 1
+
+    grep -qx "pacman -Sc --noconfirm" "$stub_dir/calls" || exit 1
+    grep -qx "paru -Sc --noconfirm" "$stub_dir/calls" || exit 1
+
+    unset -f sudo paru
+    source "$PROJECT_DIR/lib/config.sh"
+}
+
 # Run tests
 test_functions_exist
 test_modules_disable
+test_cache_clean_locale_independent
 
 exit 0

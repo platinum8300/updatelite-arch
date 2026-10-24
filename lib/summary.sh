@@ -144,12 +144,15 @@ show_summary() {
         echo -e "  ${BOLD}${CYAN}📦 FLATPAK${RESET} ${DIM}(${UPDATES_FLATPAK} upgraded)${RESET}"
         echo -e "  ${DIM}┌─────────────────────────────────────────────────────${RESET}"
         for app in "${FLATPAK_PACKAGES[@]}"; do
+            # Fields are tab-separated and names contain spaces ("GNOME
+            # Application Platform version 50"). Runtimes carry no version,
+            # only a branch.
             local app_name
-            app_name=$(echo "$app" | awk '{print $1}')
+            app_name=$(echo "$app" | awk -F'\t' '{print $1}')
             local app_id
-            app_id=$(echo "$app" | awk '{print $2}')
+            app_id=$(echo "$app" | awk -F'\t' '{print $2}')
             local app_version
-            app_version=$(echo "$app" | awk '{print $3}')
+            app_version=$(echo "$app" | awk -F'\t' '{print ($3 != "" ? $3 : $4)}')
             echo -e "  ${DIM}│${RESET}  ${CYAN}▲${RESET} ${WHITE}${app_name}${RESET}"
             echo -e "  ${DIM}│${RESET}    ${DIM}${app_id}${RESET}"
             if [[ -n "$app_version" ]]; then

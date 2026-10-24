@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-10-24
+
+### Fixed
+- The makepkg fallback builds the package it was asked for. AUR git
+  repositories are named after the package base, not the package, and the
+  fallback cloned by package name. The two usually match, which hid the
+  difference: `surge` is built from `surge-cli.git`, while `surge.git` holds
+  an unrelated synthesizer, whose build dependencies `--syncdeps` installed
+  before a checksum failure stopped it from replacing the installed package.
+  The base is now read from the local package database, a repository that
+  does not build the requested package is refused before anything is
+  installed, and of a split package base only the packages already installed
+  are installed.
+- The pacman cache is cleaned under any locale. pacman only accepts the
+  translated answer to its prompts, so the `yes` piped into `pacman -Sc` read
+  as "no" under a Spanish locale (`[S/n]`) and nothing was ever removed.
+  `--noconfirm` takes each prompt's default instead, which is yes for both
+  `-Sc` questions; the paru/yay cache clean had the same problem. On an
+  affected system the first run after upgrading removes every cached package
+  that is not the installed version, which can be a large amount: set
+  `CLEANUP_CACHE=false` beforehand to keep them.
+- `LOG_DIR` honours `$HOME`. The config parser does not go through a shell, so
+  the default `LOG_DIR=$HOME/logs/updatelite` created a directory literally
+  named `$HOME` under whatever directory updateLITE was started from, and the
+  build log paths it printed pointed there. A leading `~`, `$HOME` or
+  `${HOME}` is now expanded.
+- The Flatpak summary split names containing spaces across lines ("GNOME /
+  Application / → Platform"). Fields are read as the tab-separated columns
+  they are, from a fixed column set, and a runtime with no version shows its
+  branch.
+- Download progress meters in a failed build's log no longer overwrite the
+  indent of the error tail.
+- The dry run said the uv cache would be purged. The cleanup only prunes
+  unused entries, which can legitimately free nothing.
+
 ## [1.5.0] - 2026-08-31
 
 ### Added

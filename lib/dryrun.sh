@@ -237,7 +237,13 @@ dry_run_cleanup() {
             size_mb=$(du -sm "$HOME/.cache/$tool" 2>/dev/null | awk '{print $1}' || echo 0)
             [[ "$size_mb" =~ ^[0-9]+$ ]] || size_mb=0
             if [[ $size_mb -gt $USER_CACHE_MIN_SIZE_MB ]]; then
-                echo -e "${YELLOW}  → ~/.cache/${tool} would be purged ${DIM}(${size_mb} MB)${RESET}"
+                # pip's cache is purged; uv's is only pruned of unused entries,
+                # which can legitimately free nothing
+                if [[ "$tool" == "uv" ]]; then
+                    echo -e "${YELLOW}  → ~/.cache/uv would be pruned of unused entries ${DIM}(${size_mb} MB)${RESET}"
+                else
+                    echo -e "${YELLOW}  → ~/.cache/${tool} would be purged ${DIM}(${size_mb} MB)${RESET}"
+                fi
             else
                 echo -e "${DIM}  · ~/.cache/${tool} kept (${size_mb} MB, below ${USER_CACHE_MIN_SIZE_MB} MB threshold)${RESET}"
             fi

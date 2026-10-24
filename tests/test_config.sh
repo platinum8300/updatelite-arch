@@ -38,10 +38,38 @@ test_detect_aur_helper() {
     [[ "$helper" == "shelly" || "$helper" == "paru" || "$helper" == "yay" || "$helper" == "none" ]] || exit 1
 }
 
+# Test 4: LOG_DIR is expanded the way the default config writes it
+#
+# The parser does not go through a shell, so LOG_DIR=$HOME/logs/updatelite
+# created a directory literally named "$HOME" under the working directory.
+test_log_dir_expansion() {
+    local tmp form
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' RETURN
+
+    # "&" stands for the matched text in bash 5.2 replacements
+    local HOME="$tmp/home & co"
+    CONFIG_FILE="$tmp/config"
+
+    for form in '$HOME/logs/ul' '${HOME}/logs/ul' '~/logs/ul' '"$HOME/logs/ul"'; do
+        printf 'LOG_DIR=%s\n' "$form" > "$CONFIG_FILE"
+        load_config
+        [[ "$LOG_DIR" == "$HOME/logs/ul" ]] || exit 1
+    done
+
+    # Only a leading home reference is one; anything else stays as written
+    for form in '/var/log/ul' '$HOMEless/x' '~user/x' '/a/$HOME/b'; do
+        printf 'LOG_DIR=%s\n' "$form" > "$CONFIG_FILE"
+        load_config
+        [[ "$LOG_DIR" == "$form" ]] || exit 1
+    done
+}
+
 # Run tests
 test_defaults
 test_detect_distro
 test_distro_display_name
 test_detect_aur_helper
+test_log_dir_expansion
 
 exit 0

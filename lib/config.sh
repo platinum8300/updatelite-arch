@@ -78,6 +78,18 @@ load_config() {
         value="${value#\'}"
         value="${value%\'}"
 
+        # Paths are written the way a shell would take them, and the default
+        # config itself says LOG_DIR=$HOME/... With no shell here to expand
+        # them, a literal "$HOME" becomes a directory of that name under
+        # whatever the working directory happens to be.
+        if [[ "$key" == "LOG_DIR" ]]; then
+            case "$value" in
+                '~'|'~/'*)             value="$HOME${value#\~}" ;;
+                '$HOME'|'$HOME/'*)     value="$HOME${value#\$HOME}" ;;
+                '${HOME}'|'${HOME}/'*) value="$HOME${value#\$\{HOME\}}" ;;
+            esac
+        fi
+
         # Only set known configuration keys
         case "$key" in
             ENABLE_PACMAN|ENABLE_AUR|ENABLE_FLATPAK|ENABLE_DOCKER|ENABLE_FIRMWARE|\

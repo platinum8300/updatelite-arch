@@ -153,6 +153,11 @@ aur_show_error_tail() {
     grep -vE '^(checking |configure:|  -> |[[:space:]]*$)' "$log" 2>/dev/null \
         | tail -n "$lines" \
         | while IFS= read -r line; do
+            # Download progress meters redraw a single line with carriage
+            # returns; printed as-is they overwrite the indent. Keep only what
+            # a terminal would have ended up showing.
+            line="${line%$'\r'}"
+            line="${line##*$'\r'}"
             echo -e "${DIM}       | ${line:0:150}${RESET}"
         done
     echo -e "${DIM}       | log: ${log}${RESET}"
@@ -161,6 +166,54 @@ aur_show_error_tail() {
 # ---------------------------------------------------------------------------
 # makepkg: the reference way to build an AUR package
 # ---------------------------------------------------------------------------
+
+# Print the package base an installed package was built from, or the package
+# name itself when the local database does not record one.
+#
+# AUR git repositories are named after the package base, not the package. The
+# two often match, which hides the difference until they do not: "surge" is
+# built from surge-cli.git, while surge.git holds an unrelated synthesizer that
+# would be built and installed under the same name. pacman -Qi does not show
+# the base, so it is read from the local database entry.
+aur_pkgbase() {
+    local pkg="$1" version="" dbpath desc base=""
+
+    version=$(pacman -Q "$pkg" 2>/dev/null | awk '{print $2}') || true
+    dbpath=$(pacman-conf DBPath 2>/dev/null) || dbpath="/var/lib/pacman/"
+    desc="${dbpath%/}/local/${pkg}-${version}/desc"
+
+    if [[ -n "$version" && -f "$desc" ]]; then
+        base=$(awk '$0 == "%BASE%" { getline; print; exit }' "$desc")
+    fi
+
+    printf '%s\n' "${base:-$pkg}"
+}
+
+# Install what a build produced, limited to packages that are already
+# installed. A package base can build several split packages, and makepkg
+# --install would add every one of them, including ones that were never
+# installed here.
+aur_install_built() {
+    local dir="$1" file name
+    local files=()
+
+    while IFS= read -r file; do
+        if [[ ! -f "$file" ]]; then
+            continue
+        fi
+        name=$(pacman -Qqp "$file" 2>/dev/null) || continue
+        if pacman -Qq "$name" &>/dev/null; then
+            files+=("$file")
+        fi
+    done < <(cd "$dir" && makepkg --packagelist)
+
+    if [[ ${#files[@]} -eq 0 ]]; then
+        echo "The build produced none of the installed packages"
+        return 1
+    fi
+
+    sudo pacman -U --noconfirm "${files[@]}"
+}
 
 # Build and install one package straight from its AUR git repository.
 #
@@ -171,18 +224,28 @@ aur_show_error_tail() {
 # between runs so already downloaded sources are not fetched again.
 aur_makepkg_build() {
     local pkg="$1" log="$2"
-    local dir
-    dir="$(aur_build_root)/$pkg"
+    local base dir
+    base="$(aur_pkgbase "$pkg")"
+    dir="$(aur_build_root)/$base"
 
     if [[ -d "$dir/.git" ]]; then
         git -C "$dir" fetch --depth 1 origin >> "$log" 2>&1 || return 1
         git -C "$dir" reset --hard FETCH_HEAD >> "$log" 2>&1 || return 1
     else
         rm -rf "$dir"
-        git clone --depth 1 "https://aur.archlinux.org/${pkg}.git" "$dir" >> "$log" 2>&1 || return 1
+        git clone --depth 1 "https://aur.archlinux.org/${base}.git" "$dir" >> "$log" 2>&1 || return 1
     fi
 
-    ( cd "$dir" && makepkg --syncdeps --install --clean --force --noconfirm )
+    # A repository that does not build the package asked for must stop here,
+    # before --syncdeps installs its dependencies and the build replaces the
+    # installed package with different software.
+    if ! ( cd "$dir" && makepkg --printsrcinfo ) | grep -qxF "pkgname = ${pkg}"; then
+        echo "${base}.git does not build ${pkg}"
+        return 1
+    fi
+
+    ( cd "$dir" && makepkg --syncdeps --clean --force --noconfirm ) || return 1
+    aur_install_built "$dir"
 }
 
 # ---------------------------------------------------------------------------

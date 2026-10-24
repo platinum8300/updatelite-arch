@@ -179,8 +179,11 @@ cleanup_cache() {
     sudo find /var/cache/pacman/pkg/ -name "*.part" -type f -delete 2>/dev/null || true
     sudo find /var/cache/pacman/pkg/ -name "*.sig" -type f -delete 2>/dev/null || true
 
-    # Clean with pacman
-    yes | sudo pacman -Sc >/dev/null 2>&1 || true
+    # Clean with pacman. --noconfirm takes each prompt's default, which is yes
+    # for both -Sc questions. Piping "yes" does not work: pacman only accepts
+    # the translated answer, so "y" reads as no under a Spanish locale ([S/n])
+    # and the cache was never cleaned there.
+    sudo pacman -Sc --noconfirm >/dev/null 2>&1 || true
 
     # Clean the AUR helper's own cache. Pacman-style helpers (paru/yay) keep a
     # build/clone cache that -Sc prunes; Shelly builds in ephemeral temp dirs,
@@ -189,7 +192,7 @@ cleanup_cache() {
     aur_helper=$(detect_aur_helper)
     case "$aur_helper" in
         paru|yay)
-            yes | "$aur_helper" -Sc >/dev/null 2>&1 || true
+            "$aur_helper" -Sc --noconfirm >/dev/null 2>&1 || true
             ;;
     esac
 

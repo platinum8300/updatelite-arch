@@ -33,7 +33,8 @@ update_flatpak() {
 
     # Check for pending apps (|| true to handle no updates)
     local flatpak_pending
-    flatpak_pending=$(flatpak remote-ls --updates 2>/dev/null || true)
+    # Fixed columns: the default set varies, and the summary reads them by position
+    flatpak_pending=$(flatpak remote-ls --updates --columns=name,application,version,branch 2>/dev/null || true)
 
     if [[ -n "$flatpak_pending" ]]; then
         echo -e "${CYAN}  Applications with updates available:${RESET}"
