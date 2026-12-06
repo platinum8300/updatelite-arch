@@ -85,6 +85,8 @@ test_log_dir_expansion() {
     local HOME="$tmp/home & co"
     CONFIG_FILE="$tmp/config"
 
+    # The forms are literal text the parser must expand, not shell to expand
+    # shellcheck disable=SC2016,SC2088
     for form in '$HOME/logs/ul' '${HOME}/logs/ul' '~/logs/ul' '"$HOME/logs/ul"'; do
         printf 'LOG_DIR=%s\n' "$form" > "$CONFIG_FILE"
         load_config
@@ -92,11 +94,39 @@ test_log_dir_expansion() {
     done
 
     # Only a leading home reference is one; anything else stays as written
+    # shellcheck disable=SC2016
     for form in '/var/log/ul' '$HOMEless/x' '~user/x' '/a/$HOME/b'; do
         printf 'LOG_DIR=%s\n' "$form" > "$CONFIG_FILE"
         load_config
         [[ "$LOG_DIR" == "$form" ]] || exit 1
     done
+}
+
+# Test 5: a key given in the environment wins over the config file
+#
+# "ENABLE_DOCKER=true updatelite" is the documented way to override the config
+# for one run; the config file written by --create-config lists every key, so
+# without this the override never took effect.
+test_environment_overrides_file() {
+    local tmp
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' RETURN
+
+    CONFIG_FILE="$tmp/config"
+    printf '%s\n' 'ENABLE_DOCKER=false' 'ENABLE_FLATPAK=false' > "$CONFIG_FILE"
+
+    export ENABLE_DOCKER=true
+    ENABLE_FLATPAK=true
+    load_config
+    [[ "$ENABLE_DOCKER" == "true" ]] || exit 1
+    # Set in the shell but not exported: the file wins
+    [[ "$ENABLE_FLATPAK" == "false" ]] || exit 1
+
+    export -n ENABLE_DOCKER
+    load_config
+    [[ "$ENABLE_DOCKER" == "false" ]] || exit 1
+    ENABLE_DOCKER=false
+    ENABLE_FLATPAK=true
 }
 
 # Run tests
@@ -107,5 +137,6 @@ test_detect_aur_helper
 test_aur_helper_key_ignored
 test_new_keys
 test_log_dir_expansion
+test_environment_overrides_file
 
 exit 0

@@ -66,7 +66,18 @@ declare -g DEP_MISMATCH_HOLDS="${DEP_MISMATCH_HOLDS:-}"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/updatelite"
 CONFIG_FILE="$CONFIG_DIR/config"
 
-# Load configuration from file (safe parsing, no eval/source)
+# Report whether variable $1 came from the environment. Defaults are plain
+# shell variables; only what the caller exported, as in
+# "ENABLE_DOCKER=true updatelite", carries the export attribute.
+config_from_environment() {
+    local decl
+    decl=$(declare -p "$1" 2>/dev/null) || return 1
+    decl="${decl#declare -}"
+    [[ "${decl%% *}" == *x* ]]
+}
+
+# Load configuration from file (safe parsing, no eval/source). A key given in
+# the environment wins over the file for that run.
 load_config() {
     if [[ ! -f "$CONFIG_FILE" ]]; then
         return 0
@@ -92,6 +103,8 @@ load_config() {
         # them, a literal "$HOME" becomes a directory of that name under
         # whatever the working directory happens to be.
         if [[ "$key" == "LOG_DIR" ]]; then
+            # These patterns are the literal text, not something to expand
+            # shellcheck disable=SC2016,SC2088
             case "$value" in
                 '~'|'~/'*)             value="$HOME${value#\~}" ;;
                 '$HOME'|'$HOME/'*)     value="$HOME${value#\$HOME}" ;;
@@ -111,7 +124,9 @@ load_config() {
             ENABLE_PHRASES|ENABLE_COLORS|\
             CRITICAL_PACKAGES|DEP_MISMATCH_HOLDS|\
             PACMAN_AUTO_RESOLVE_CONFLICTS|RATE_MIRRORS|RATE_MIRRORS_MAX_AGE_DAYS)
-                declare -g "$key=$value"
+                if ! config_from_environment "$key"; then
+                    declare -g "$key=$value"
+                fi
                 ;;
         esac
     done < "$CONFIG_FILE"
