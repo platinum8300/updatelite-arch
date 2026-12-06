@@ -30,6 +30,39 @@ Some AUR packages may cause issues. Skip them:
 AUR_SKIP_PACKAGES=nvidia-dkms-git problematic-pkg-git
 ```
 
+### PKGBUILD Review (cachyos-pi-scan)
+
+Before an AUR update is built, its PKGBUILD and shipped scripts are checked
+with `cachyos-pi-scan`, the checker that comes with the CachyOS Package
+Installer (`cachyos-packageinstaller`). It only reads text; nothing from the
+package runs. Its verdict decides what happens, without ever stopping to ask:
+
+| Verdict | What updateLITE does |
+|---------|----------------------|
+| Nothing flagged, or notes | Builds the update |
+| Warnings | Builds it, and lists the warnings next to the package |
+| Dangerous pattern | Holds it back and lists it in the summary with the reason |
+| Could not be read | Builds it, marked as not reviewed |
+
+The full report of every flagged package is kept in `$LOG_DIR/scan/`. A clean
+result is a reading aid, not a guarantee.
+
+A package that legitimately trips the dangerous check on every release can be
+trusted: it is still reviewed and reported, but never held back.
+
+```bash
+AUR_SCAN_TRUST=some-installer-bin
+```
+
+Switch the review off entirely:
+
+```bash
+ENABLE_AUR_SCAN=false
+```
+
+Without `cachyos-pi-scan` installed, AUR updates are built unreviewed and the
+AUR section says so.
+
 ## Cleanup Settings
 
 ### Orphan Packages

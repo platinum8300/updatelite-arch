@@ -215,6 +215,46 @@ aur_install_built() {
     sudo pacman -U --noconfirm "${files[@]}"
 }
 
+# Print the directory an installed package's AUR repository is cloned into.
+aur_repo_dir() {
+    printf '%s/%s\n' "$(aur_build_root)" "$(aur_pkgbase "$1")"
+}
+
+# Repositories already brought up to date in this run, by package base. A
+# second fetch in the same run is skipped, so a build that follows the PKGBUILD
+# review compiles exactly the checkout that was reviewed, not whatever the AUR
+# serves a few minutes later.
+declare -gA AUR_REPO_FRESH=()
+
+# Clone or update a package's AUR git repository in aur_repo_dir, and refuse a
+# repository that does not build the package asked for.
+#
+# The identity check reads the static .SRCINFO the AUR requires next to every
+# PKGBUILD, so nothing from the package runs here: the PKGBUILD review fetches
+# through this function and must see the package before any of it executes.
+aur_fetch_repo() {
+    local pkg="$1" log="$2"
+    local base dir
+    base="$(aur_pkgbase "$pkg")"
+    dir="$(aur_build_root)/$base"
+
+    if [[ -d "$dir/.git" && -n "${AUR_REPO_FRESH[$base]:-}" ]]; then
+        :
+    elif [[ -d "$dir/.git" ]]; then
+        git -C "$dir" fetch --depth 1 origin >> "$log" 2>&1 || return 1
+        git -C "$dir" reset --hard FETCH_HEAD >> "$log" 2>&1 || return 1
+    else
+        rm -rf "$dir"
+        git clone --depth 1 "https://aur.archlinux.org/${base}.git" "$dir" >> "$log" 2>&1 || return 1
+    fi
+    AUR_REPO_FRESH[$base]=1
+
+    if ! grep -qxF "pkgname = ${pkg}" "$dir/.SRCINFO" 2>/dev/null; then
+        echo "${base}.git does not build ${pkg}"
+        return 1
+    fi
+}
+
 # Build and install one package straight from its AUR git repository.
 #
 # This is the way around a helper's own defects: whatever trips the helper up
@@ -223,23 +263,18 @@ aur_install_built() {
 # sources are not fetched again.
 aur_makepkg_build() {
     local pkg="$1" log="$2"
-    local base dir
-    base="$(aur_pkgbase "$pkg")"
-    dir="$(aur_build_root)/$base"
+    local dir
 
-    if [[ -d "$dir/.git" ]]; then
-        git -C "$dir" fetch --depth 1 origin >> "$log" 2>&1 || return 1
-        git -C "$dir" reset --hard FETCH_HEAD >> "$log" 2>&1 || return 1
-    else
-        rm -rf "$dir"
-        git clone --depth 1 "https://aur.archlinux.org/${base}.git" "$dir" >> "$log" 2>&1 || return 1
-    fi
+    aur_fetch_repo "$pkg" "$log" || return 1
+    dir="$(aur_repo_dir "$pkg")"
 
     # A repository that does not build the package asked for must stop here,
     # before --syncdeps installs its dependencies and the build replaces the
-    # installed package with different software.
+    # installed package with different software. .SRCINFO was checked above;
+    # the PKGBUILD itself is checked too, since makepkg is about to run it and
+    # it is what decides what actually gets built.
     if ! ( cd "$dir" && makepkg --printsrcinfo ) | grep -qxF "pkgname = ${pkg}"; then
-        echo "${base}.git does not build ${pkg}"
+        echo "$(basename "$dir").git does not build ${pkg}"
         return 1
     fi
 

@@ -25,6 +25,11 @@ declare -g ENABLE_FIRMWARE="${ENABLE_FIRMWARE:-true}"
 
 declare -g AUR_SKIP_PACKAGES="${AUR_SKIP_PACKAGES:-}"
 
+# Review each AUR update's PKGBUILD with cachyos-pi-scan before building it;
+# packages in AUR_SCAN_TRUST are reviewed but never held back
+declare -g ENABLE_AUR_SCAN="${ENABLE_AUR_SCAN:-true}"
+declare -g AUR_SCAN_TRUST="${AUR_SCAN_TRUST:-}"
+
 declare -g CLEANUP_ORPHANS="${CLEANUP_ORPHANS:-true}"
 declare -g CLEANUP_CACHE="${CLEANUP_CACHE:-true}"
 declare -g CLEANUP_JOURNAL="${CLEANUP_JOURNAL:-true}"
@@ -92,7 +97,7 @@ load_config() {
         # Only set known configuration keys
         case "$key" in
             ENABLE_PACMAN|ENABLE_AUR|ENABLE_FLATPAK|ENABLE_DOCKER|ENABLE_FIRMWARE|\
-            AUR_SKIP_PACKAGES|\
+            AUR_SKIP_PACKAGES|ENABLE_AUR_SCAN|AUR_SCAN_TRUST|\
             CLEANUP_ORPHANS|CLEANUP_CACHE|CLEANUP_JOURNAL|JOURNAL_VACUUM_DAYS|\
             CLEANUP_USER_CACHES|CLEANUP_USER_CACHE_PIP|CLEANUP_USER_CACHE_UV|\
             CLEANUP_USER_CACHE_AUR_BUILDS|CLEANUP_USER_CACHE_THUMBNAILS|\
@@ -128,6 +133,14 @@ ENABLE_FIRMWARE=true
 
 # Packages to skip during AUR update (space-separated)
 AUR_SKIP_PACKAGES=
+
+# Review each AUR update's PKGBUILD with cachyos-pi-scan (CachyOS Package
+# Installer) before building it. A dangerous finding holds the package back;
+# warnings are shown and the build goes ahead.
+ENABLE_AUR_SCAN=true
+
+# Packages reviewed but never held back (space-separated)
+AUR_SCAN_TRUST=
 
 # Cleanup options
 CLEANUP_ORPHANS=true

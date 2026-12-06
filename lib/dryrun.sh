@@ -87,13 +87,15 @@ dry_run_aur() {
     local helper
     helper=$(detect_aur_helper)
     if [[ "$helper" == "none" ]]; then
+        echo -e "${YELLOW}  ! paru not found: AUR updates would be skipped. Install it: sudo pacman -S paru${RESET}"
         return 0
     fi
 
     show_section "AUR - Arch User Repository ($helper)" "${MAGENTA}" "📦"
+    aur_scan_status_line
 
     local pending="" list_rc=0
-    pending=$("$helper" -Qua 2>/dev/null || true)
+    pending=$(aur_list_pending "$helper") || list_rc=$?
 
     # A helper that could not be queried is not the same as a system with
     # nothing to update: say so instead of previewing a clean run.
@@ -104,17 +106,12 @@ dry_run_aur() {
     fi
 
     if [[ -n "$pending" ]]; then
-        local count line pkg
-        count=$(wc -l <<< "$pending")
-        echo -e "${CYAN}  ${count} AUR package(s) would be updated:${RESET}"
-        while IFS= read -r line; do
-            pkg="${line%% *}"
-            if aur_should_skip "$pkg"; then
-                echo -e "    ${DIM}· $line (skipped)${RESET}"
-            else
-                echo "    • $line"
-            fi
-        done <<< "$pending"
+        local count
+        count=$(grep -c . <<< "$pending")
+        echo -e "${CYAN}  ${count} AUR update(s) pending:${RESET}"
+        # The same decisions the real run makes, PKGBUILD review included
+        aur_classify_pending "$pending" preview
+        echo -e "${CYAN}  → ${#AUR_TO_BUILD[@]} would be built${RESET}"
     else
         echo -e "${GREEN}  ✓ All AUR packages are up to date${RESET}"
     fi

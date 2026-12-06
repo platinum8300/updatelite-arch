@@ -33,6 +33,17 @@ ENABLE_FIRMWARE=true
 # Example: AUR_SKIP_PACKAGES=nvidia-dkms-git linux-cachyos
 AUR_SKIP_PACKAGES=
 
+# Review each AUR update's PKGBUILD with cachyos-pi-scan, the checker that
+# ships with the CachyOS Package Installer, before it is built. A package with
+# a dangerous pattern (downloading a script and running it, for instance) is
+# held back and reported; warnings are shown and the build goes ahead. Without
+# the scanner installed, AUR updates are built unreviewed.
+ENABLE_AUR_SCAN=true
+
+# Packages that are reviewed and reported but never held back (space-separated)
+# Example: AUR_SCAN_TRUST=some-installer-bin
+AUR_SCAN_TRUST=
+
 # ─────────────────────────────────────────────────────────────
 # CLEANUP SETTINGS
 # ─────────────────────────────────────────────────────────────

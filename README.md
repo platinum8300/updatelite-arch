@@ -16,6 +16,10 @@ A modular, user-friendly script that handles system updates, cleanup, and mainte
   `makepkg`, and once more on an older GCC if the compiler crashed. Whatever
   still cannot be built is remembered, so it is reported in one line instead of
   being rebuilt on every run, and retried by itself on a new version or compiler
+- **Reviewed AUR updates**: every AUR update's PKGBUILD goes through
+  `cachyos-pi-scan`, the checker of the CachyOS Package Installer, before it is
+  built. A package with a dangerous pattern is held back and reported; warnings
+  are shown and the build goes ahead
 - **Smart Cleanup**: Orphan packages, cache, and journal management
 - **Service Monitoring**: Detect failed systemd services
 - **Reboot Detection**: Know when critical packages require a restart
@@ -64,6 +68,8 @@ updatelite --create-config
 | `ENABLE_AUR` | true | Update AUR packages |
 | `ENABLE_FLATPAK` | true | Update Flatpak apps |
 | `ENABLE_DOCKER` | false | Update Docker images |
+| `ENABLE_AUR_SCAN` | true | Review AUR PKGBUILDs with cachyos-pi-scan before building |
+| `AUR_SCAN_TRUST` | (empty) | Packages reviewed but never held back |
 | `CLEANUP_ORPHANS` | true | Remove orphan packages |
 | `CLEANUP_CACHE` | true | Clean package cache |
 | `JOURNAL_VACUUM_DAYS` | 7 | Keep journal for N days |
@@ -80,6 +86,8 @@ See [config/updatelite.conf.example](config/updatelite.conf.example) for all opt
 **Recommended:**
 - pacman-contrib (provides `checkupdates`, used by `--dry-run`)
 - paru (for AUR support)
+- cachyos-packageinstaller (provides `cachyos-pi-scan`, used to review AUR
+  updates before building them)
 
 ## CLI Options
 

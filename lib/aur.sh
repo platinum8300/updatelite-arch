@@ -42,15 +42,116 @@ aur_entry_is_pinned() {
     [[ "$1" =~ \ \[[^]]*\]$ ]]
 }
 
-# Print the reason a pending package must not be attempted in this run, or
-# return non-zero when it may be built.
-aur_held_reason() {
-    local pkg="$1" target="$2"
+# Hold a package back: paru is told to leave it alone, and outside a preview
+# the reason is kept for the summary.
+aur_hold() {
+    local pkg="$1" reason="$2" mode="$3"
 
-    # A package that already failed at this exact version, on this exact
-    # toolchain, will fail the same way again. Saying so in one line beats
-    # spending several minutes rediscovering it on every run.
-    aur_failure_reason "$pkg" "$target"
+    AUR_TO_IGNORE+=("$pkg")
+    if [[ "$mode" != "preview" ]]; then
+        AUR_HELD+=("${pkg}|${reason}")
+    fi
+}
+
+# Decide, for every pending "name old -> new" line, whether it is attempted in
+# this run, printing one line per package:
+#
+#   - pinned in pacman.conf: shown, left to pacman
+#   - listed in AUR_SKIP_PACKAGES: skipped
+#   - this exact version already failed on this toolchain: held back
+#   - the PKGBUILD review finds something dangerous: held back, unless the
+#     package is in AUR_SCAN_TRUST
+#   - anything else is built, with any warnings the review raised alongside
+#
+# Fills AUR_TO_BUILD with the lines to build and AUR_TO_IGNORE with the names
+# paru must leave alone, and appends what is held back to AUR_HELD. With
+# "preview" as $2 nothing is recorded and the wording says what a real run would
+# do. Shared by the update and the dry run, so both decide identically.
+AUR_TO_BUILD=()
+AUR_TO_IGNORE=()
+aur_classify_pending() {
+    local pending="$1" mode="${2:-run}"
+    local entry pkg target reason note scan_rc scan_state memory_held=0 count
+    AUR_TO_BUILD=()
+    AUR_TO_IGNORE=()
+    scan_state=$(aur_scan_state)
+
+    while IFS= read -r entry; do
+        if [[ -z "$entry" ]]; then
+            continue
+        fi
+
+        if aur_entry_is_pinned "$entry"; then
+            echo -e "    ${DIM}· ${entry}${RESET}"
+            continue
+        fi
+
+        pkg="${entry%% *}"
+        target="${entry##* }"
+
+        if aur_should_skip "$pkg"; then
+            echo -e "    ${DIM}· $entry (in AUR_SKIP_PACKAGES)${RESET}"
+            AUR_TO_IGNORE+=("$pkg")
+            continue
+        fi
+
+        # A package that already failed at this exact version, on this exact
+        # toolchain, will fail the same way again. Saying so in one line beats
+        # spending several minutes rediscovering it on every run.
+        if reason=$(aur_failure_reason "$pkg" "$target"); then
+            echo -e "    ${DIM}· $entry (${reason})${RESET}"
+            aur_hold "$pkg" "$reason" "$mode"
+            memory_held=$(( memory_held + 1 ))
+            continue
+        fi
+
+        note=""
+        if [[ "$scan_state" == "on" ]]; then
+            scan_rc=0
+            aur_scan_package "$pkg" || scan_rc=$?
+
+            case "$scan_rc" in
+                2)
+                    if aur_scan_trusted "$pkg"; then
+                        note="DANGER, trusted: ${AUR_SCAN_SUMMARY:-see the scan report}"
+                    else
+                        if [[ "$mode" == "preview" ]]; then
+                            echo -e "    ${YELLOW}! $entry would be held back: ${AUR_SCAN_SUMMARY:-dangerous pattern}${RESET}"
+                        else
+                            echo -e "    ${YELLOW}! $entry held back: ${AUR_SCAN_SUMMARY:-dangerous pattern}${RESET}"
+                        fi
+                        if [[ -n "$AUR_SCAN_REPORT" ]]; then
+                            echo -e "      ${DIM}report: ${AUR_SCAN_REPORT/#$HOME/\~}${RESET}"
+                        fi
+                        aur_hold "$pkg" "DANGER: ${AUR_SCAN_SUMMARY:-see ${AUR_SCAN_REPORT/#$HOME/\~}}" "$mode"
+                        continue
+                    fi
+                    ;;
+                1)
+                    count="${AUR_SCAN_COUNT} warnings"
+                    if [[ "$AUR_SCAN_COUNT" -eq 1 ]]; then
+                        count="1 warning"
+                    fi
+                    note="${count}: ${AUR_SCAN_SUMMARY}"
+                    ;;
+                3)
+                    note="not reviewed: ${AUR_SCAN_SUMMARY}"
+                    ;;
+            esac
+        fi
+
+        if [[ -n "$note" ]]; then
+            echo -e "    • $entry ${DIM}(${note})${RESET}"
+        else
+            echo "    • $entry"
+        fi
+        AUR_TO_BUILD+=("$entry")
+    done <<< "$pending"
+
+    if [[ $memory_held -gt 0 ]]; then
+        echo -e "${DIM}    ${memory_held} held back after an earlier failure; a new version or"
+        echo -e "    toolchain retries them automatically${RESET}"
+    fi
 }
 
 # List pending AUR updates as "name old -> new" lines, one per package.
@@ -97,6 +198,7 @@ update_aur() {
 
     show_section "AUR - Arch User Repository ($helper)" "${MAGENTA}" "📦"
 
+    aur_scan_status_line
     echo -e "${MAGENTA}  → Checking and updating AUR packages...${RESET}"
     echo ""
 
@@ -115,7 +217,8 @@ update_aur() {
 
 # AUR backend for paru
 #
-#   1. list what is pending and decide, per package, whether it is attempted
+#   1. list what is pending and decide, per package, whether it is attempted,
+#      reviewing each PKGBUILD on the way (aur_classify_pending)
 #   2. one bulk "paru -Sua", the fast path when nothing is wrong, with every
 #      package held back passed through --ignore
 #   3. whatever the bulk pass left pending goes through the escalation in
@@ -141,43 +244,10 @@ update_aur_paru() {
     fi
 
     echo -e "${CYAN}  Packages available for update:${RESET}"
-    local pending_list=() ignored=() held=0 entry pkg target reason
-    while IFS= read -r entry; do
-        if [[ -z "$entry" ]]; then
-            continue
-        fi
-
-        if aur_entry_is_pinned "$entry"; then
-            echo -e "    ${DIM}· ${entry}${RESET}"
-            continue
-        fi
-
-        pkg="${entry%% *}"
-        target="${entry##* }"
-
-        if aur_should_skip "$pkg"; then
-            echo -e "    ${DIM}· $entry (in AUR_SKIP_PACKAGES)${RESET}"
-            ignored+=("$pkg")
-            continue
-        fi
-
-        if reason=$(aur_held_reason "$pkg" "$target"); then
-            echo -e "    ${DIM}· $entry (${reason})${RESET}"
-            ignored+=("$pkg")
-            AUR_HELD+=("${pkg}|${reason}")
-            held=$(( held + 1 ))
-            continue
-        fi
-
-        echo "    • $entry"
-        pending_list+=("$entry")
-    done <<< "$pending"
-
-    if [[ $held -gt 0 ]]; then
-        echo -e "${DIM}    ${held} held back after an earlier failure; a new version or"
-        echo -e "    toolchain retries them automatically${RESET}"
-    fi
+    aur_classify_pending "$pending" run
     echo ""
+
+    local pending_list=("${AUR_TO_BUILD[@]}") ignored=("${AUR_TO_IGNORE[@]}") entry pkg
 
     if [[ ${#pending_list[@]} -eq 0 ]]; then
         echo -e "${DIM}  · Nothing left to attempt${RESET}"
@@ -203,7 +273,7 @@ update_aur_paru() {
     # at a time. Re-query rather than reusing the original list, so packages the
     # bulk pass already installed are not rebuilt. Only packages that were
     # classified above are eligible: anything that showed up since was never
-    # checked, and anything held back stays held back.
+    # reviewed, and anything held back stays held back.
     if [[ $bulk_rc -ne 0 ]]; then
         local still remaining=() targets=() retry_rc=0 index
         still=$(aur_list_pending "$helper") || retry_rc=$?
