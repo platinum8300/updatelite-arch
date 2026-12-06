@@ -21,7 +21,11 @@ show_header() {
     local distro_name
     distro_name=$(distro_display_name)
 
-    clear
+    # Only a terminal is cleared. Under a systemd timer there is no TERM, clear
+    # fails, and with errexit that ended the run before it started.
+    if [[ -t 1 ]]; then
+        clear 2>/dev/null || true
+    fi
 
     echo ""
     echo -e "${DIM}───────────────────────────────────────────────────────────${RESET}"
