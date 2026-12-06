@@ -5,6 +5,61 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-12-06
+
+### Fixed
+- **Unattended runs ended before they started.** The header cleared the screen
+  with `clear`, which fails where there is no `TERM`, and errexit turned that
+  into exit 1: the systemd timer in the customization guide never updated
+  anything. The screen is now cleared only on a terminal.
+- **paru builds only what was reviewed.** The review ran on updateLITE's own
+  checkout, and paru fetched the repository again to build it, so a change
+  reaching the AUR in between, or an AUR dependency paru pulled in that was
+  never pending, was built unreviewed. paru now gets a `makepkg` that builds a
+  checkout straight away only when it is the reviewed commit, and otherwise
+  reviews it first, before any of its PKGBUILD runs; a dangerous verdict holds
+  it back, listed in the summary, instead of counting as a failed build. The
+  `makepkg` fallback goes through the same check, and a package whose
+  repository could not be fetched for the review is no longer built
+  unreviewed: it is reviewed at build time.
+- **Compiler crashes and blocking files went unrecognised outside English.**
+  The build logs were matched against English messages, while gcc and pacman
+  print translated ones (under `es_ES`, "error interno del compilador"), so the
+  older-GCC retry and the conflicting-file report never triggered. AUR builds
+  and paru's pending query now run with English messages; everything else in
+  the locale is left as it is.
+- **A failed `-git` package was held back for good.** paru reports a devel
+  package's pending version as `latest-commit` whatever the commit, so the
+  record of its failure never expired by version. It is now retried after 7
+  days.
+- **Environment overrides did not override.** `ENABLE_DOCKER=true updatelite`
+  is documented, but the config file was applied on top, and the default config
+  lists every key. A key set in the environment now wins for that run.
+- **`install.sh` set up the wrong shell.** It trusted `$SHELL`, which terminals
+  and nested sessions set to a different shell than the user's, and installed
+  nothing for a fish user. The login shell decides now, and a fish integration
+  installed earlier is refreshed on every install.
+- **Tests reached the AUR.** The AUR tests ran with the real scanner, so the
+  review cloned packages named after the test fixtures from aur.archlinux.org.
+  The review is now off in tests unless a test stubs the fetching.
+- `install.sh` checked for `paccache` to decide on `pacman-contrib`, which is
+  needed for `checkupdates`; it checks for `checkupdates` now.
+- The README cloned into `updatelite-arch` and then changed into `updatelite`.
+- The customization guide described a `paccache -rk2` cleanup the code does
+  not run, and the example config a "keep last 2 versions" it does not do:
+  `pacman -Sc` keeps only the installed versions. The guide's module example
+  called helpers that do not exist.
+
+### Changed
+- Warnings a package already raised at its last review are summarised as
+  unchanged; only new ones are listed. The dry run never counts as a review.
+- Build logs and review reports older than 30 days are removed.
+- `uninstall.sh` removes `~/.cache/updatelite`, which holds the AUR clones, and
+  says which shell rc files still source the integration.
+- The test suite lints the whole project with shellcheck and fails on any
+  finding, instead of only counting files with warnings. New tests cover the
+  installer, the header and summary, and every fix above.
+
 ## [2.0.0] - 2026-12-06
 
 CachyOS replaced Shelly with its own CachyOS Package Installer. That installer

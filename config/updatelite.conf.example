@@ -51,7 +51,7 @@ AUR_SCAN_TRUST=
 # Remove orphan packages
 CLEANUP_ORPHANS=true
 
-# Clean package cache (keep last 2 versions)
+# Clean the package cache (pacman -Sc: keeps the installed versions only)
 CLEANUP_CACHE=true
 
 # Vacuum systemd journal

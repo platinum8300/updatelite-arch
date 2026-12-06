@@ -44,7 +44,18 @@ package runs. Its verdict decides what happens, without ever stopping to ask:
 | Dangerous pattern | Holds it back and lists it in the summary with the reason |
 | Could not be read | Builds it, marked as not reviewed |
 
-The full report of every flagged package is kept in `$LOG_DIR/scan/`. A clean
+Warnings a package already raised at its last review are not listed again:
+the line says they are unchanged, and only new ones are spelled out.
+
+paru fetches each package again to build it, so updateLITE gives paru a
+`makepkg` that checks first. A checkout that is still the reviewed commit is
+built straight away; anything else, such as a package that changed on the AUR
+in the meantime or an AUR dependency that was never pending, is reviewed right
+there, before any of its PKGBUILD runs, and held back on a dangerous verdict.
+The `makepkg` fallback goes through the same check.
+
+The full report of every flagged package is kept in `$LOG_DIR/scan/`, and
+build logs in `$LOG_DIR/build/`; both are removed after 30 days. A clean
 result is a reading aid, not a guarantee.
 
 A package that legitimately trips the dangerous check on every release can be
@@ -67,7 +78,9 @@ AUR section says so.
 
 A package that cannot be built is remembered for that exact version and
 compiler, and reported in one line on later runs instead of being rebuilt every
-time. A new version or a new GCC retries it by itself. To try again right away:
+time. A new version or a new GCC retries it by itself. A `-git` package has no
+version to change (paru reports it as `latest-commit`), so it is retried after
+7 days. To try again right away:
 
 ```bash
 updatelite --retry-failed
@@ -96,18 +109,17 @@ CLEANUP_ORPHANS=false
 
 ### Package Cache
 
-Keep more versions in cache:
+The cleanup runs `pacman -Sc`, which keeps the package files of the installed
+versions and removes every other one, so a downgrade from the cache is not
+possible afterwards. To keep older versions, turn it off and let `paccache`
+(from `pacman-contrib`) trim the cache instead:
 
-Edit `lib/cleanup.sh` and change:
-```bash
-sudo paccache -rk2  # Keep 2 versions
-# to
-sudo paccache -rk3  # Keep 3 versions
-```
-
-Or disable entirely:
 ```bash
 CLEANUP_CACHE=false
+```
+
+```bash
+sudo systemctl enable --now paccache.timer   # weekly, keeps 3 versions
 ```
 
 ### Journal Retention
@@ -170,11 +182,12 @@ update_mymodule() {
         return 0
     fi
 
-    print_section "My Module"
+    show_section "My Module" "${CYAN}" "🔧"
 
     # Your code here
 
-    print_success "Done"
+    echo -e "${GREEN}  ✓ Done${RESET}"
+    end_section
 }
 ```
 
@@ -248,9 +261,14 @@ Enable:
 systemctl --user enable --now updatelite.timer
 ```
 
+Nothing can answer a password prompt from a timer, so this needs sudo to run
+updateLITE's commands without one (a `NOPASSWD` rule in sudoers). Without it
+the run stops at the start with "sudo authentication failed". The output goes
+to the journal: `journalctl --user -u updatelite`.
+
 ## Environment Variables
 
-Override config at runtime:
+A key set in the environment wins over the config file for that run:
 
 ```bash
 ENABLE_DOCKER=true updatelite

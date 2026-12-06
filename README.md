@@ -16,10 +16,13 @@ A modular, user-friendly script that handles system updates, cleanup, and mainte
   `makepkg`, and once more on an older GCC if the compiler crashed. Whatever
   still cannot be built is remembered, so it is reported in one line instead of
   being rebuilt on every run, and retried by itself on a new version or compiler
+  (a `-git` package after a week)
 - **Reviewed AUR updates**: every AUR update's PKGBUILD goes through
   `cachyos-pi-scan`, the checker of the CachyOS Package Installer, before it is
   built. A package with a dangerous pattern is held back and reported; warnings
-  are shown and the build goes ahead
+  are shown and the build goes ahead. paru builds only the commit that was
+  reviewed: anything else, including an AUR dependency it pulls in, is reviewed
+  right before its build
 - **Smart Cleanup**: Orphan packages, cache, and journal management
 - **Service Monitoring**: Detect failed systemd services
 - **Reboot Detection**: Know when critical packages require a restart
@@ -31,7 +34,7 @@ A modular, user-friendly script that handles system updates, cleanup, and mainte
 
 ```bash
 git clone https://github.com/platinum8300/updatelite-arch.git
-cd updatelite
+cd updatelite-arch
 ./install.sh
 ```
 
