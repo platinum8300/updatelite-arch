@@ -25,6 +25,7 @@ end
 complete -c updatelite -s n -l dry-run -d "Preview changes without applying"
 complete -c updatelite -l no-cleanup -d "Skip system cleanup phase"
 complete -c updatelite -l no-services -d "Skip service status check"
+complete -c updatelite -l retry-failed -d "Retry AUR packages held back after a failed build"
 complete -c updatelite -l create-config -d "Create default config file"
 complete -c updatelite -s v -l version -d "Show version"
 complete -c updatelite -s h -l help -d "Show help"

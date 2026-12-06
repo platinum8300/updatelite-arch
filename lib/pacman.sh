@@ -278,6 +278,56 @@ pacman_failure_hint() {
     return 1
 }
 
+# The mirrorlist whose age decides whether the mirrors are ranked again
+MIRRORLIST_FILE="/etc/pacman.d/mirrorlist"
+
+# Print the mirrorlist's age in whole days, and when the mirrors should be
+# ranked before this run's sync return 0: the option is on, CachyOS's ranking
+# tool is installed, and the list is older than RATE_MIRRORS_MAX_AGE_DAYS.
+# Shared by the update and the dry run.
+mirrors_need_ranking() {
+    local mtime age max="${RATE_MIRRORS_MAX_AGE_DAYS:-10}"
+
+    [[ "${RATE_MIRRORS:-true}" == "true" ]] || return 1
+    has_command cachyos-rate-mirrors || return 1
+    [[ "$max" =~ ^[0-9]+$ ]] || max=10
+
+    mtime=$(stat -c %Y "$MIRRORLIST_FILE" 2>/dev/null) || return 1
+    age=$(( ($(date +%s) - mtime) / 86400 ))
+    [[ $age -gt $max ]] || return 1
+
+    echo "$age"
+}
+
+# Rank the mirrors with cachyos-rate-mirrors when the mirrorlist is stale.
+#
+# CachyOS already ranks them on a timer every ten days or so, and the CachyOS
+# Package Installer offers the same tool from its settings. This only steps in
+# when neither has happened in a while, a disabled timer or a machine that was
+# off, so a full upgrade is not downloaded from mirrors chosen weeks ago. The
+# tool keeps a backup of every list it replaces; if it fails, the current list
+# stays and the update goes on.
+refresh_mirrors_if_stale() {
+    local age log rc=0 line
+
+    age=$(mirrors_need_ranking) || return 0
+
+    echo -e "${BLUE}  → Mirrorlist is ${age} days old, ranking mirrors (about a minute)...${RESET}"
+    log=$(mktemp)
+    sudo cachyos-rate-mirrors > "$log" 2>&1 || rc=$?
+
+    if [[ $rc -eq 0 ]]; then
+        echo -e "${GREEN}  ✓ Mirrors ranked${RESET}"
+    else
+        echo -e "${YELLOW}  ! Could not rank the mirrors, keeping the current list${RESET}"
+        while IFS= read -r line; do
+            echo -e "${DIM}    | ${line:0:150}${RESET}"
+        done < <(grep -v '^[[:space:]]*$' "$log" | tail -n 3)
+    fi
+    rm -f "$log"
+    echo ""
+}
+
 # Check for pacman database lock
 check_pacman_lock() {
     if [[ -f /var/lib/pacman/db.lck ]]; then
@@ -296,6 +346,8 @@ update_pacman() {
     fi
 
     show_section "PACMAN - System Packages" "${BLUE}" "📦"
+
+    refresh_mirrors_if_stale
 
     # Detect problematic packages
     local ignore_packages

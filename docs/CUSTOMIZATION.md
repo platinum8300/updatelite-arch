@@ -63,6 +63,27 @@ ENABLE_AUR_SCAN=false
 Without `cachyos-pi-scan` installed, AUR updates are built unreviewed and the
 AUR section says so.
 
+### Failed AUR Builds
+
+A package that cannot be built is remembered for that exact version and
+compiler, and reported in one line on later runs instead of being rebuilt every
+time. A new version or a new GCC retries it by itself. To try again right away:
+
+```bash
+updatelite --retry-failed
+```
+
+## Mirror Ranking
+
+On CachyOS, the mirrors are ranked with `cachyos-rate-mirrors` before syncing
+when `/etc/pacman.d/mirrorlist` is older than 10 days. CachyOS already does
+this on a timer; updateLITE only steps in when that has not happened.
+
+```bash
+RATE_MIRRORS_MAX_AGE_DAYS=20   # tolerate an older list
+RATE_MIRRORS=false             # never rank from updateLITE
+```
+
 ## Cleanup Settings
 
 ### Orphan Packages

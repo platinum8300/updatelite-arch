@@ -114,3 +114,15 @@ DEP_MISMATCH_HOLDS=
 # Anything that is not a verified rename is left to you, and packages listed
 # in CRITICAL_PACKAGES are never touched.
 PACMAN_AUTO_RESOLVE_CONFLICTS=true
+
+# -----------------------------------------------------------------
+# MIRRORS
+# -----------------------------------------------------------------
+
+# Rank the mirrors with cachyos-rate-mirrors before syncing, but only when
+# /etc/pacman.d/mirrorlist is older than RATE_MIRRORS_MAX_AGE_DAYS. CachyOS
+# already ranks them on a timer about every ten days; this covers a timer that
+# is disabled or a machine that was off. Skipped where cachyos-rate-mirrors is
+# not installed.
+RATE_MIRRORS=true
+RATE_MIRRORS_MAX_AGE_DAYS=10

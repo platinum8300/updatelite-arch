@@ -50,6 +50,11 @@ declare -g ENABLE_COLORS="${ENABLE_COLORS:-true}"
 
 declare -g CRITICAL_PACKAGES="${CRITICAL_PACKAGES:-linux linux-cachyos linux-cachyos-bore linux-cachyos-lts linux-zen linux-lts systemd glibc gcc-libs linux-firmware mesa fwupd intel-ucode amd-ucode nvidia nvidia-utils nvidia-open dkms}"
 
+# Rank the mirrors with cachyos-rate-mirrors before syncing when the
+# mirrorlist is older than RATE_MIRRORS_MAX_AGE_DAYS
+declare -g RATE_MIRRORS="${RATE_MIRRORS:-true}"
+declare -g RATE_MIRRORS_MAX_AGE_DAYS="${RATE_MIRRORS_MAX_AGE_DAYS:-10}"
+
 # Let pacman conflicts that are only a package rename resolve themselves
 declare -g PACMAN_AUTO_RESOLVE_CONFLICTS="${PACMAN_AUTO_RESOLVE_CONFLICTS:-true}"
 
@@ -105,7 +110,7 @@ load_config() {
             ENABLE_LOGGING|LOG_DIR|\
             ENABLE_PHRASES|ENABLE_COLORS|\
             CRITICAL_PACKAGES|DEP_MISMATCH_HOLDS|\
-            PACMAN_AUTO_RESOLVE_CONFLICTS)
+            PACMAN_AUTO_RESOLVE_CONFLICTS|RATE_MIRRORS|RATE_MIRRORS_MAX_AGE_DAYS)
                 declare -g "$key=$value"
                 ;;
         esac
@@ -180,6 +185,12 @@ DEP_MISMATCH_HOLDS=
 # Resolve pacman conflicts automatically when they are only a package rename
 # (the incoming package declares Replaces and Provides for the installed one)
 PACMAN_AUTO_RESOLVE_CONFLICTS=true
+
+# Rank the mirrors with cachyos-rate-mirrors before syncing, only when
+# /etc/pacman.d/mirrorlist is older than RATE_MIRRORS_MAX_AGE_DAYS. CachyOS
+# already does this on a timer; this covers a timer that did not run.
+RATE_MIRRORS=true
+RATE_MIRRORS_MAX_AGE_DAYS=10
 CONFIGEOF
 
     echo "Created default config at $CONFIG_FILE"

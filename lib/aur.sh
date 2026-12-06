@@ -97,15 +97,20 @@ aur_classify_pending() {
 
         # A package that already failed at this exact version, on this exact
         # toolchain, will fail the same way again. Saying so in one line beats
-        # spending several minutes rediscovering it on every run.
+        # spending several minutes rediscovering it on every run. --retry-failed
+        # sets the record aside for one run.
+        note=""
         if reason=$(aur_failure_reason "$pkg" "$target"); then
-            echo -e "    ${DIM}· $entry (${reason})${RESET}"
-            aur_hold "$pkg" "$reason" "$mode"
-            memory_held=$(( memory_held + 1 ))
-            continue
+            if [[ "${RETRY_FAILED:-false}" == "true" ]]; then
+                note="retrying after ${reason}"
+            else
+                echo -e "    ${DIM}· $entry (${reason})${RESET}"
+                aur_hold "$pkg" "$reason" "$mode"
+                memory_held=$(( memory_held + 1 ))
+                continue
+            fi
         fi
 
-        note=""
         if [[ "$scan_state" == "on" ]]; then
             scan_rc=0
             aur_scan_package "$pkg" || scan_rc=$?
@@ -113,7 +118,7 @@ aur_classify_pending() {
             case "$scan_rc" in
                 2)
                     if aur_scan_trusted "$pkg"; then
-                        note="DANGER, trusted: ${AUR_SCAN_SUMMARY:-see the scan report}"
+                        note="${note:+${note}; }DANGER, trusted: ${AUR_SCAN_SUMMARY:-see the scan report}"
                     else
                         if [[ "$mode" == "preview" ]]; then
                             echo -e "    ${YELLOW}! $entry would be held back: ${AUR_SCAN_SUMMARY:-dangerous pattern}${RESET}"
@@ -132,10 +137,10 @@ aur_classify_pending() {
                     if [[ "$AUR_SCAN_COUNT" -eq 1 ]]; then
                         count="1 warning"
                     fi
-                    note="${count}: ${AUR_SCAN_SUMMARY}"
+                    note="${note:+${note}; }${count}: ${AUR_SCAN_SUMMARY}"
                     ;;
                 3)
-                    note="not reviewed: ${AUR_SCAN_SUMMARY}"
+                    note="${note:+${note}; }not reviewed: ${AUR_SCAN_SUMMARY}"
                     ;;
             esac
         fi
@@ -150,7 +155,7 @@ aur_classify_pending() {
 
     if [[ $memory_held -gt 0 ]]; then
         echo -e "${DIM}    ${memory_held} held back after an earlier failure; a new version or"
-        echo -e "    toolchain retries them automatically${RESET}"
+        echo -e "    toolchain retries them automatically, --retry-failed forces it now${RESET}"
     fi
 }
 
@@ -328,6 +333,8 @@ update_aur_paru() {
         if [[ -z "$still_pending" ]] || ! grep -qxF "$pkg" <<< "$still_pending"; then
             AUR_PACKAGES+=("$entry")
             ((UPDATES_AUR++)) || true
+            # Whatever installed it, an earlier failure no longer applies
+            aur_clear_failure "$pkg"
         else
             ((UPDATES_AUR_FAILED++)) || true
             failed=$(( failed + 1 ))

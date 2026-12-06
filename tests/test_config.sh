@@ -55,6 +55,23 @@ test_aur_helper_key_ignored() {
     ENABLE_AUR=true
 }
 
+# Test 3c: the review and mirror options have their defaults and are loaded
+test_new_keys() {
+    local tmp
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' RETURN
+
+    [[ "$ENABLE_AUR_SCAN" == "true" && -z "$AUR_SCAN_TRUST" ]] || exit 1
+    [[ "$RATE_MIRRORS" == "true" && "$RATE_MIRRORS_MAX_AGE_DAYS" == "10" ]] || exit 1
+
+    CONFIG_FILE="$tmp/config"
+    printf '%s\n' 'ENABLE_AUR_SCAN=false' 'AUR_SCAN_TRUST=foo-bin bar' \
+        'RATE_MIRRORS=false' 'RATE_MIRRORS_MAX_AGE_DAYS=30' > "$CONFIG_FILE"
+    load_config
+    [[ "$ENABLE_AUR_SCAN" == "false" && "$AUR_SCAN_TRUST" == "foo-bin bar" ]] || exit 1
+    [[ "$RATE_MIRRORS" == "false" && "$RATE_MIRRORS_MAX_AGE_DAYS" == "30" ]] || exit 1
+}
+
 # Test 4: LOG_DIR is expanded the way the default config writes it
 #
 # The parser does not go through a shell, so LOG_DIR=$HOME/logs/updatelite
@@ -88,6 +105,7 @@ test_detect_distro
 test_distro_display_name
 test_detect_aur_helper
 test_aur_helper_key_ignored
+test_new_keys
 test_log_dir_expansion
 
 exit 0

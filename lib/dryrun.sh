@@ -47,6 +47,11 @@ dry_run_pacman() {
 
     show_section "PACMAN - System Packages" "${BLUE}" "📦"
 
+    local mirror_age
+    if mirror_age=$(mirrors_need_ranking); then
+        echo -e "${BLUE}  → Mirrorlist is ${mirror_age} days old: mirrors would be ranked first${RESET}"
+    fi
+
     local updates=""
     if has_command checkupdates; then
         # checkupdates (pacman-contrib) syncs into a temp copy of the

@@ -9,6 +9,7 @@ _updatelite() {
         '--dry-run[Preview changes without applying]'
         '--no-cleanup[Skip system cleanup phase]'
         '--no-services[Skip service status check]'
+        '--retry-failed[Retry AUR packages held back after a failed build]'
         '--create-config[Create default config file]'
         '-v[Show version]'
         '--version[Show version]'

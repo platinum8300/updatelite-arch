@@ -167,6 +167,36 @@ test_paru_holds_and_ignore() {
     reset_aur_tracking
 }
 
+# Test 6b: --retry-failed sets a remembered failure aside for one run
+#
+# The package is built again, and once it is installed the record goes away,
+# so a later run does not hold back a version that built fine.
+test_paru_retry_failed() {
+    local state
+    state=$(mktemp -d)
+    trap 'rm -rf "$state"' RETURN
+
+    write_paru_stub "$state"
+    printf '%s\n' "ul-held 1-1 -> 2-1" > "$state/pending"
+
+    export XDG_CACHE_HOME="$state/cache"
+    export LOG_DIR="$state/logs"
+    ENABLE_AUR_SCAN=false
+    reset_aur_tracking
+    aur_record_failure ul-held 2-1 "build failed"
+
+    RETRY_FAILED=true
+    update_aur_paru "$state/paru" >/dev/null 2>&1 || exit 1
+    RETRY_FAILED=false
+
+    grep -qx -- "-Sua --noconfirm --skipreview --color always" "$state/calls" || exit 1
+    [[ $UPDATES_AUR -eq 1 && ${#AUR_HELD[@]} -eq 0 ]] || exit 1
+    aur_failure_reason ul-held 2-1 >/dev/null && exit 1
+
+    ENABLE_AUR_SCAN=true
+    reset_aur_tracking
+}
+
 # Write a cachyos-pi-scan stub into $1. Its verdict for a package comes from
 # $1/verdict.<name of the directory it is pointed at>: 2 reports a dangerous
 # finding, 1 a warning, anything else nothing. Every call is recorded in
@@ -492,6 +522,7 @@ test_helper_detection
 test_paru_list_pending
 test_paru_retry_scope
 test_paru_holds_and_ignore
+test_paru_retry_failed
 test_scan_findings_parse
 test_scan_verdicts
 test_scan_unavailable

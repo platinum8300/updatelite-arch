@@ -61,6 +61,7 @@ CREATE_CONFIG=false
 DRY_RUN=false
 NO_CLEANUP=false
 NO_SERVICES=false
+RETRY_FAILED=false
 
 # Parse arguments
 parse_args() {
@@ -84,6 +85,10 @@ parse_args() {
                 ;;
             --no-services)
                 NO_SERVICES=true
+                shift
+                ;;
+            --retry-failed)
+                RETRY_FAILED=true
                 shift
                 ;;
             --create-config)
@@ -110,6 +115,7 @@ Options:
   -n, --dry-run      Preview changes without applying
   --no-cleanup       Skip system cleanup phase
   --no-services      Skip service status check
+  --retry-failed     Retry AUR packages held back after a failed build
   --create-config    Create default configuration file
   -v, --version      Show version information
   -h, --help         Show this help message
@@ -120,6 +126,8 @@ Configuration:
 Examples:
   updatelite              Run full system maintenance
   updatelite --dry-run    Preview pending updates and cleanup
+  updatelite --retry-failed
+                          Try again the AUR builds that failed before
   updatelite --version    Show version info
 
 For more information, visit: https://github.com/platinum8300/updatelite-arch
@@ -127,10 +135,33 @@ EOF
 }
 
 # Show version
+#
+# Versions come from paru itself and from the package database. cachyos-pi is
+# never run: it is a graphical app, and starting it opens its window.
 show_version() {
+    load_config
+
     echo "updateLITE Arch Edition v${VERSION}"
     echo "System: $(distro_display_name) ($(detect_kernel))"
-    echo "AUR helper: $(detect_aur_helper)"
+
+    if [[ "$(detect_aur_helper)" == "paru" ]]; then
+        local paru_version
+        paru_version=$(paru --version 2>/dev/null | head -1 | awk '{print $2}' || true)
+        echo "AUR helper: paru ${paru_version#v}"
+    else
+        echo "AUR helper: none (install paru for AUR updates)"
+    fi
+
+    local installer
+    if installer=$(pacman -Q cachyos-packageinstaller 2>/dev/null); then
+        echo "Package installer: cachyos-pi ${installer#* }"
+    fi
+
+    case "$(aur_scan_state)" in
+        on)      echo "PKGBUILD review: on (cachyos-pi-scan)" ;;
+        off)     echo "PKGBUILD review: off (ENABLE_AUR_SCAN=false)" ;;
+        missing) echo "PKGBUILD review: unavailable (cachyos-pi-scan not installed)" ;;
+    esac
 }
 
 # Main function

@@ -87,11 +87,83 @@ test_si_field_parsing() {
 }
 
 # Run tests
+# Test 7: mirrors are ranked only when the mirrorlist is stale
+#
+# CachyOS ranks them on its own timer; updateLITE only steps in when that has
+# not happened for longer than RATE_MIRRORS_MAX_AGE_DAYS, and never where the
+# ranking tool does not exist.
+test_mirrors_need_ranking() {
+    local tmp
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' RETURN
+
+    MIRRORLIST_FILE="$tmp/mirrorlist"
+    RATE_MIRRORS=true
+    RATE_MIRRORS_MAX_AGE_DAYS=10
+    has_command() { [[ "$1" == "cachyos-rate-mirrors" ]]; }
+
+    touch -d '12 days ago' "$MIRRORLIST_FILE"
+    [[ "$(mirrors_need_ranking)" == "12" ]] || exit 1
+
+    touch -d '3 days ago' "$MIRRORLIST_FILE"
+    mirrors_need_ranking >/dev/null && exit 1
+
+    touch -d '12 days ago' "$MIRRORLIST_FILE"
+    RATE_MIRRORS=false
+    mirrors_need_ranking >/dev/null && exit 1
+    RATE_MIRRORS=true
+
+    # Not CachyOS: no ranking tool, nothing to do
+    has_command() { return 1; }
+    mirrors_need_ranking >/dev/null && exit 1
+
+    source "$PROJECT_DIR/lib/utils.sh"
+    MIRRORLIST_FILE="/etc/pacman.d/mirrorlist"
+}
+
+# Test 8: a failed ranking keeps the update going
+test_refresh_mirrors() {
+    local tmp
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' RETURN
+
+    MIRRORLIST_FILE="$tmp/mirrorlist"
+    touch -d '20 days ago' "$MIRRORLIST_FILE"
+    RATE_MIRRORS=true
+    RATE_MIRRORS_MAX_AGE_DAYS=10
+    has_command() { [[ "$1" == "cachyos-rate-mirrors" ]]; }
+
+    # Captured, not piped into grep -q: under pipefail an early grep exit
+    # turns into a SIGPIPE failure of the function writing to it
+    local out
+    sudo() { echo "$*" >> "$tmp/calls"; return 0; }
+    out=$(refresh_mirrors_if_stale)
+    [[ "$out" == *"Mirrors ranked"* ]] || exit 1
+    [[ "$(cat "$tmp/calls")" == "cachyos-rate-mirrors" ]] || exit 1
+
+    sudo() { echo "error: no mirrors answered"; return 1; }
+    out=$(refresh_mirrors_if_stale)
+    [[ "$out" == *"keeping the current list"* && "$out" == *"no mirrors answered"* ]] || exit 1
+
+    # Fresh list: the tool is not run at all
+    rm -f "$tmp/calls"
+    sudo() { echo "$*" >> "$tmp/calls"; }
+    touch "$MIRRORLIST_FILE"
+    refresh_mirrors_if_stale >/dev/null
+    [[ ! -e "$tmp/calls" ]] || exit 1
+
+    unset -f sudo
+    source "$PROJECT_DIR/lib/utils.sh"
+    MIRRORLIST_FILE="/etc/pacman.d/mirrorlist"
+}
+
 test_function_exists
 test_pacman_lock
 test_module_disable
 test_failure_hint
 test_supersede_plan
 test_si_field_parsing
+test_mirrors_need_ranking
+test_refresh_mirrors
 
 exit 0

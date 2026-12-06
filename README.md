@@ -47,6 +47,9 @@ updatelite --dry-run
 # Skip cleanup phase
 updatelite --no-cleanup
 
+# Try again the AUR builds that failed on an earlier run
+updatelite --retry-failed
+
 # Show all options
 updatelite --help
 ```
@@ -70,6 +73,8 @@ updatelite --create-config
 | `ENABLE_DOCKER` | false | Update Docker images |
 | `ENABLE_AUR_SCAN` | true | Review AUR PKGBUILDs with cachyos-pi-scan before building |
 | `AUR_SCAN_TRUST` | (empty) | Packages reviewed but never held back |
+| `RATE_MIRRORS` | true | Rank mirrors with cachyos-rate-mirrors when the list is stale |
+| `RATE_MIRRORS_MAX_AGE_DAYS` | 10 | Mirrorlist age that counts as stale |
 | `CLEANUP_ORPHANS` | true | Remove orphan packages |
 | `CLEANUP_CACHE` | true | Clean package cache |
 | `JOURNAL_VACUUM_DAYS` | 7 | Keep journal for N days |
@@ -98,6 +103,7 @@ Options:
   -n, --dry-run      Preview changes without applying
   --no-cleanup       Skip system cleanup phase
   --no-services      Skip service status check
+  --retry-failed     Retry AUR packages held back after a failed build
   --create-config    Create default configuration file
   -v, --version      Show version information
   -h, --help         Show help message
