@@ -5,7 +5,7 @@
 _updatelite_completions() {
     local cur="${COMP_WORDS[COMP_CWORD]}"
     local opts="-n --dry-run --no-cleanup --no-services --retry-failed --create-config -v --version -h --help"
-    COMPREPLY=($(compgen -W "$opts" -- "$cur"))
+    mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
 }
 
 complete -F _updatelite_completions updatelite

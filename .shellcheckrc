@@ -1,0 +1,5 @@
+# Follow the modules the scripts source, wherever they are checked from:
+# updatelite sources "$LIB_DIR/x.sh" and the tests "$PROJECT_DIR/lib/x.sh".
+external-sources=true
+source-path=SCRIPTDIR/lib
+source-path=SCRIPTDIR/..

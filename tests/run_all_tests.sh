@@ -40,23 +40,30 @@ run_test() {
     fi
 }
 
+# Lint every script in the project with the settings in .shellcheckrc. The
+# modules in lib/ are sourced into one program and share globals, so checked
+# one by one, a variable set in one module and read in another would read as
+# unused (SC2034); that check applies to every other script.
 run_shellcheck() {
     echo -n "Running shellcheck... "
 
-    local files=("$PROJECT_DIR/updatelite" "$PROJECT_DIR/lib/"*.sh)
-    local failed=0
+    local out rc=0
+    out=$(
+        cd "$PROJECT_DIR" || exit 1
+        status=0
+        shellcheck updatelite install.sh uninstall.sh tests/*.sh \
+            shell-integration/updatelite.bash || status=1
+        shellcheck -e SC2034 lib/*.sh || status=1
+        exit $status
+    ) || rc=$?
 
-    for file in "${files[@]}"; do
-        if ! shellcheck -e SC1091 "$file" &>/dev/null; then
-            failed=$((failed + 1))
-        fi
-    done
-
-    if [[ $failed -eq 0 ]]; then
+    if [[ $rc -eq 0 ]]; then
         echo -e "${GREEN}PASS${RESET}"
         TESTS_PASSED=$((TESTS_PASSED + 1))
     else
-        echo -e "${YELLOW}WARN${RESET} ($failed files with warnings)"
+        echo -e "${RED}FAIL${RESET}"
+        echo "$out"
+        TESTS_FAILED=$((TESTS_FAILED + 1))
     fi
 }
 

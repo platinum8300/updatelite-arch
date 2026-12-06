@@ -123,7 +123,11 @@ cleanup_user_caches() {
         fi
     fi
 
-    # Thumbnails — remove files older than MAX_DAYS
+    # Thumbnails — remove files not read in MAX_DAYS. Unlike a clone, a
+    # thumbnail is written once and then only read, so its access time is the
+    # one sign of use. On a noatime mount that is its creation time, the same
+    # as its modification time: nothing tells use apart there, and a thumbnail
+    # still in use is simply generated again.
     if [[ "$CLEANUP_USER_CACHE_THUMBNAILS" == "true" ]] && [[ -d "$HOME/.cache/thumbnails" ]]; then
         local before after freed
         before=$(du -sm "$HOME/.cache/thumbnails" 2>/dev/null | awk '{print $1}' || echo 0)
@@ -174,8 +178,9 @@ cleanup_orphans() {
     echo -e "${YELLOW}    → Removing orphans...${RESET}"
     # Stream pacman's output (warnings like .pacsave notices stay visible)
     # while capturing pacman's own exit code via PIPESTATUS.
-    local rns_exit=0
-    sudo pacman -Rns $orphans --noconfirm 2>&1 | grep -v "^::" || rns_exit=${PIPESTATUS[0]}
+    local rns_exit=0 orphan_list=()
+    mapfile -t orphan_list <<< "$orphans"
+    sudo pacman -Rns "${orphan_list[@]}" --noconfirm 2>&1 | grep -v "^::" || rns_exit=${PIPESTATUS[0]}
     if [[ $rns_exit -eq 0 ]]; then
         ORPHANS_REMOVED=$orphan_count
         echo -e "${GREEN}    ✓ Orphans removed${RESET}"

@@ -35,7 +35,7 @@ test_module_disable() {
 
 # Test 4: failure hints follow the actual pacman error
 test_failure_hint() {
-    local tmp
+    local tmp out
     tmp=$(mktemp)
     PACMAN_OUTPUT_LOG="$tmp"
 
@@ -43,11 +43,13 @@ test_failure_hint() {
     printf '%s\n' \
         ':: a-1.0-1 y b-2.0-1 están en conflicto. ¿Quitar b? [s/N]' \
         'error: se han detectado paquetes con conflictos sin resolver' > "$tmp"
-    pacman_failure_hint | grep -q "Package conflict: 'b'" || { rm -f "$tmp"; exit 1; }
+    out=$(pacman_failure_hint) || true
+    grep -q "Package conflict: 'b'" <<< "$out" || { rm -f "$tmp"; exit 1; }
 
     # Mirror failure gets its own hint, not the conflict one
     printf '%s\n' "error: failed retrieving file 'core.db' from mirror" > "$tmp"
-    pacman_failure_hint | grep -qi "mirror or network" || { rm -f "$tmp"; exit 1; }
+    out=$(pacman_failure_hint) || true
+    grep -qi "mirror or network" <<< "$out" || { rm -f "$tmp"; exit 1; }
 
     # Unrecognised failure must not invent a hint
     printf '%s\n' 'error: something else entirely' > "$tmp"

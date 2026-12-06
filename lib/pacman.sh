@@ -185,25 +185,27 @@ pacman_supersede_plan() {
 # is always possible here because the superseded package still existing in a
 # repo is the very reason pacman asked in the first place.
 resolve_superseded_conflicts() {
-    local victims="$1" extra_args="${2:-}" rc=0
+    local extra_args="${2:-}" rc=0
+    local -a victims
+    read -ra victims <<< "$1"
 
-    echo -e "${YELLOW}  ! Superseded by the incoming update: ${victims}${RESET}"
+    echo -e "${YELLOW}  ! Superseded by the incoming update: ${victims[*]}${RESET}"
     echo -e "${BLUE}  → Removing and retrying...${RESET}"
     echo ""
 
     # -Rdd: the reverse dependencies keep resolving because the incoming
     # package provides the same name, and it lands in the upgrade below.
-    if ! sudo pacman -Rdd --noconfirm $victims; then
-        echo -e "${RED}  ✗ Could not remove ${victims}${RESET}"
+    if ! sudo pacman -Rdd --noconfirm "${victims[@]}"; then
+        echo -e "${RED}  ✗ Could not remove ${victims[*]}${RESET}"
         return 1
     fi
 
     run_pacman_syu "$extra_args" || rc=$?
 
     if [[ $rc -ne 0 ]]; then
-        echo -e "${YELLOW}  ! Upgrade still failing, restoring ${victims}${RESET}"
-        sudo pacman -S --noconfirm $victims \
-            || echo -e "${RED}    Restore failed, reinstall manually: ${victims}${RESET}"
+        echo -e "${YELLOW}  ! Upgrade still failing, restoring ${victims[*]}${RESET}"
+        sudo pacman -S --noconfirm "${victims[@]}" \
+            || echo -e "${RED}    Restore failed, reinstall manually: ${victims[*]}${RESET}"
     fi
 
     return $rc
@@ -314,6 +316,9 @@ refresh_mirrors_if_stale() {
 
     echo -e "${BLUE}  → Mirrorlist is ${age} days old, ranking mirrors (about a minute)...${RESET}"
     log=$(mktemp)
+    # The log is the user's own temporary file: the redirect is meant to run
+    # unprivileged
+    # shellcheck disable=SC2024
     sudo cachyos-rate-mirrors > "$log" 2>&1 || rc=$?
 
     if [[ $rc -eq 0 ]]; then
