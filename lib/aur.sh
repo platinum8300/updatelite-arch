@@ -61,7 +61,8 @@ aur_hold() {
 #   - this exact version already failed on this toolchain: held back
 #   - the PKGBUILD review finds something dangerous: held back, unless the
 #     package is in AUR_SCAN_TRUST
-#   - anything else is built, with any warnings the review raised alongside
+#   - anything else is built, with any warnings the review raised alongside,
+#     and the reviewed commit is approved for the build-time gate
 #
 # Fills AUR_TO_BUILD with the lines to build and AUR_TO_IGNORE with the names
 # paru must leave alone, and appends what is held back to AUR_HELD. With
@@ -71,7 +72,7 @@ AUR_TO_BUILD=()
 AUR_TO_IGNORE=()
 aur_classify_pending() {
     local pending="$1" mode="${2:-run}"
-    local entry pkg target reason note scan_rc scan_state memory_held=0 count
+    local entry pkg target reason note scan_rc scan_state memory_held=0 count approve
     AUR_TO_BUILD=()
     AUR_TO_IGNORE=()
     scan_state=$(aur_scan_state)
@@ -111,9 +112,11 @@ aur_classify_pending() {
             fi
         fi
 
+        approve=""
         if [[ "$scan_state" == "on" ]]; then
             scan_rc=0
             aur_scan_package "$pkg" || scan_rc=$?
+            approve="$AUR_SCAN_DIR"
 
             case "$scan_rc" in
                 2)
@@ -137,12 +140,25 @@ aur_classify_pending() {
                     if [[ "$AUR_SCAN_COUNT" -eq 1 ]]; then
                         count="1 warning"
                     fi
-                    note="${note:+${note}; }${count}: ${AUR_SCAN_SUMMARY}"
+                    if aur_scan_warnings_seen "$pkg" "$AUR_SCAN_SUMMARY"; then
+                        note="${note:+${note}; }${count}, unchanged since the last review"
+                    else
+                        note="${note:+${note}; }${count}: ${AUR_SCAN_SUMMARY}"
+                    fi
                     ;;
                 3)
-                    note="${note:+${note}; }not reviewed: ${AUR_SCAN_SUMMARY}"
+                    # Nothing was approved, so the gate reviews whatever paru
+                    # fetches before building it
+                    note="${note:+${note}; }not reviewed yet: ${AUR_SCAN_SUMMARY}; reviewed at build time"
+                    approve=""
                     ;;
             esac
+            if [[ "$mode" != "preview" && "$scan_rc" -eq 1 ]]; then
+                aur_scan_remember_warnings "$pkg" "$AUR_SCAN_SUMMARY"
+            elif [[ "$mode" != "preview" && "$scan_rc" -ne 3 ]]; then
+                aur_scan_remember_warnings "$pkg" ""
+            fi
+            aur_gate_approve "$approve"
         fi
 
         if [[ -n "$note" ]]; then
@@ -154,8 +170,9 @@ aur_classify_pending() {
     done <<< "$pending"
 
     if [[ $memory_held -gt 0 ]]; then
-        echo -e "${DIM}    ${memory_held} held back after an earlier failure; a new version or"
-        echo -e "    toolchain retries them automatically, --retry-failed forces it now${RESET}"
+        echo -e "${DIM}    ${memory_held} held back after an earlier failure; a new version or toolchain"
+        echo -e "    retries them automatically (-git packages after ${AUR_DEVEL_RETRY_DAYS} days),"
+        echo -e "    --retry-failed forces it now${RESET}"
     fi
 }
 
@@ -163,16 +180,17 @@ aur_classify_pending() {
 #
 # paru exits 1 when there is nothing to report, just as it does when it fails,
 # so the exit code alone cannot tell the two apart: a failure is a non-zero
-# exit that also printed an error. Returns non-zero only then, so callers can
-# tell "nothing pending" apart from "could not ask" instead of reporting a
+# exit that also printed an error. Its messages are read untranslated, so that
+# error is recognised in any language. Returns non-zero only then, so callers
+# can tell "nothing pending" apart from "could not ask" instead of reporting a
 # clean run. Shared by the update and the dry run.
 aur_list_pending() {
     local helper="$1" out="" err rc=0
 
     err=$(mktemp)
-    out=$("$helper" -Qua 2>"$err") || rc=$?
+    out=$(aur_untranslated "$helper" -Qua 2>"$err") || rc=$?
 
-    if [[ $rc -ne 0 ]] && grep -qi 'error' "$err"; then
+    if [[ $rc -ne 0 ]] && grep -qiE '(^|[^[:alpha:]])error' "$err"; then
         rm -f "$err"
         return 1
     fi
@@ -203,6 +221,7 @@ update_aur() {
 
     show_section "AUR - Arch User Repository ($helper)" "${MAGENTA}" "📦"
 
+    aur_prune_logs
     aur_scan_status_line
     echo -e "${MAGENTA}  → Checking and updating AUR packages...${RESET}"
     echo ""
@@ -230,8 +249,20 @@ update_aur() {
 #      aurbuild.sh one package at a time, and what still fails is remembered
 #   4. the result is scored by comparing what is pending before and after
 #
-# The helper is a parameter so the tests can drive a stub.
+# Everything paru builds in that time, in bulk or one by one, goes through the
+# build-time gate (aurscan.sh). The helper is a parameter so the tests can drive
+# a stub.
 update_aur_paru() {
+    local rc=0
+
+    aur_gate_open
+    aur_paru_upgrade "$@" || rc=$?
+    aur_gate_close
+
+    return $rc
+}
+
+aur_paru_upgrade() {
     local helper="$1"
 
     local pending list_rc=0
@@ -272,7 +303,31 @@ update_aur_paru() {
     fi
 
     local bulk_rc=0
-    "$helper" -Sua --noconfirm --skipreview --color always "${ignore_flag[@]}" || bulk_rc=$?
+    "$helper" -Sua --noconfirm --skipreview --color always "${ignore_flag[@]}" "${AUR_GATE_ARGS[@]}" || bulk_rc=$?
+
+    # Whatever the gate stopped is held back, not failed: it is neither
+    # retried nor remembered as a build failure, and a dependency that was
+    # never pending here is reported under its own name.
+    local gate_held=() reason held_base
+    if [[ -n "$AUR_GATE_DIR" ]]; then
+        for entry in "${pending_names[@]}"; do
+            if reason=$(aur_gate_held_reason "$entry"); then
+                echo -e "${YELLOW}  ! ${entry} held back at build time: ${reason}${RESET}"
+                AUR_HELD+=("${entry}|DANGER at build time: ${reason}")
+                gate_held+=("$entry")
+            fi
+        done
+        # Split packages share a base, so the records go once all are matched
+        for entry in "${gate_held[@]}"; do
+            aur_gate_forget "$entry"
+        done
+        for held_base in "$AUR_GATE_DIR"/held/*; do
+            [[ -f "$held_base" ]] || continue
+            echo -e "${YELLOW}  ! AUR dependency $(basename "$held_base") held back at build time: $(< "$held_base")${RESET}"
+            AUR_HELD+=("$(basename "$held_base")|AUR dependency, DANGER at build time: $(< "$held_base")")
+            rm -f "$held_base"
+        done
+    fi
 
     # Attempt 2: everything still pending gets the full escalation, one package
     # at a time. Re-query rather than reusing the original list, so packages the
@@ -289,7 +344,8 @@ update_aur_paru() {
                     continue
                 fi
                 pkg="${entry%% *}"
-                if aur_in_list "$pkg" "${pending_names[@]}"; then
+                if aur_in_list "$pkg" "${pending_names[@]}" \
+                    && ! aur_in_list "$pkg" "${gate_held[@]}"; then
                     remaining+=("$pkg")
                     targets+=("${entry##* }")
                 fi
@@ -299,15 +355,26 @@ update_aur_paru() {
         if [[ ${#remaining[@]} -gt 0 ]]; then
             echo ""
             echo -e "${CYAN}  Building ${#remaining[@]} package(s) individually...${RESET}"
+            local one_rc
             for index in "${!remaining[@]}"; do
                 pkg="${remaining[$index]}"
                 echo -e "${CYAN}  -> [$(( index + 1 ))/${#remaining[@]}] ${pkg}${RESET}"
-                if aur_upgrade_one "$helper" "$pkg"; then
-                    echo -e "${GREEN}     ${AUR_MARK_OK} ${pkg}${RESET}"
-                else
-                    echo -e "${YELLOW}     ${AUR_MARK_FAIL} ${pkg} (${AUR_LAST_REASON})${RESET}"
-                    aur_record_failure "$pkg" "${targets[$index]}" "$AUR_LAST_REASON"
-                fi
+                one_rc=0
+                aur_upgrade_one "$helper" "$pkg" || one_rc=$?
+                case "$one_rc" in
+                    0)
+                        echo -e "${GREEN}     ${AUR_MARK_OK} ${pkg}${RESET}"
+                        ;;
+                    2)
+                        echo -e "${YELLOW}     ${AUR_MARK_FAIL} ${pkg} (${AUR_LAST_REASON})${RESET}"
+                        AUR_HELD+=("${pkg}|${AUR_LAST_REASON}")
+                        gate_held+=("$pkg")
+                        ;;
+                    *)
+                        echo -e "${YELLOW}     ${AUR_MARK_FAIL} ${pkg} (${AUR_LAST_REASON})${RESET}"
+                        aur_record_failure "$pkg" "${targets[$index]}" "$AUR_LAST_REASON"
+                        ;;
+                esac
             done
         fi
     fi
@@ -330,6 +397,9 @@ update_aur_paru() {
     local failed=0
     for entry in "${pending_list[@]}"; do
         pkg="${entry%% *}"
+        if aur_in_list "$pkg" "${gate_held[@]}"; then
+            continue
+        fi
         if [[ -z "$still_pending" ]] || ! grep -qxF "$pkg" <<< "$still_pending"; then
             AUR_PACKAGES+=("$entry")
             ((UPDATES_AUR++)) || true
@@ -348,11 +418,24 @@ update_aur_paru() {
 
 # Rebuild and reinstall one package with paru, for the escalation in
 # aurbuild.sh. --nocheck and --skipreview keep a failing check() or an unread
-# PKGBUILD diff from being what stops an unattended update.
+# PKGBUILD diff from being what stops an unattended update; the build-time gate
+# still reviews what paru is about to build.
 aur_helper_rebuild() {
     local helper="$1" pkg="$2"
 
-    "$helper" -S --noconfirm --skipreview --nocheck "$pkg"
+    "$helper" -S --noconfirm --skipreview --nocheck "${AUR_GATE_ARGS[@]}" "$pkg"
+}
+
+# Build logs and review reports are for looking into a recent problem. Older
+# ones only accumulate, so they are removed after AUR_LOG_MAX_DAYS.
+AUR_LOG_MAX_DAYS=30
+aur_prune_logs() {
+    local dir
+    for dir in "${LOG_DIR:-$HOME/logs/updatelite}/build" "${LOG_DIR:-$HOME/logs/updatelite}/scan"; do
+        if [[ -d "$dir" ]]; then
+            find "$dir" -maxdepth 1 -type f -mtime "+${AUR_LOG_MAX_DAYS}" -delete 2>/dev/null || true
+        fi
+    done
 }
 
 # List foreign (AUR) packages

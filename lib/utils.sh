@@ -132,6 +132,10 @@ cleanup_on_exit() {
     if [[ -n "${PACMAN_OUTPUT_LOG:-}" && -f "$PACMAN_OUTPUT_LOG" ]]; then
         rm -f "$PACMAN_OUTPUT_LOG"
     fi
+    # The AUR build-time gate, when a run is interrupted while it is open
+    if [[ -n "${AUR_GATE_DIR:-}" && -d "$AUR_GATE_DIR" ]]; then
+        rm -rf "$AUR_GATE_DIR"
+    fi
 }
 
 # Check if a command exists

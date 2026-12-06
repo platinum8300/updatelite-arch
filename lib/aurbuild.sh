@@ -28,6 +28,19 @@
 AUR_MARK_OK=$(printf '\xe2\x9c\x93')
 AUR_MARK_FAIL=$(printf '\xe2\x9c\x97')
 
+# Run a command with its messages in English, every other locale category left
+# as the user has it.
+#
+# The build logs are searched for compiler and pacman messages, and both are
+# translated: under es_ES a compiler crash reads "error interno del compilador"
+# and a blocking file "existe en el sistema de archivos", so neither was ever
+# recognised. LC_ALL would override LC_MESSAGES, so it is cleared and its value
+# carried over to LANG.
+aur_untranslated() {
+    local lang="${LC_ALL:-${LANG:-C.UTF-8}}"
+    LC_ALL="" LANGUAGE="" LANG="$lang" LC_MESSAGES=C "$@"
+}
+
 # Answers for any prompt a build path may raise. Unattended means unattended;
 # the helper backends make the same choice.
 aur_auto_answers() {
@@ -61,7 +74,14 @@ aur_log_root() {
 # build. Records are keyed on what would make a retry worthwhile, so a new
 # package version or a new toolchain clears the record by itself and the package
 # is tried again with no user action.
+#
+# A -git package is the exception: paru reports its pending version as
+# "latest-commit" whatever the upstream commit is, so its record would never be
+# outdated by a version. It is tried again after AUR_DEVEL_RETRY_DAYS instead,
+# by when upstream has usually moved on.
 # ---------------------------------------------------------------------------
+
+AUR_DEVEL_RETRY_DAYS=7
 
 aur_failure_file() {
     printf '%s\n' "$(aur_state_dir)/aur-failures"
@@ -77,7 +97,7 @@ aur_toolchain_id() {
 # Print the recorded reason when this exact package version already failed on
 # this toolchain; return non-zero when it is worth trying again.
 aur_failure_reason() {
-    local pkg="$1" version="$2" file toolchain
+    local pkg="$1" version="$2" file toolchain cutoff
     file="$(aur_failure_file)"
 
     if [[ ! -f "$file" ]]; then
@@ -85,8 +105,12 @@ aur_failure_reason() {
     fi
 
     toolchain="$(aur_toolchain_id)"
-    awk -F'\t' -v p="$pkg" -v v="$version" -v t="$toolchain" \
-        '$1 == p && $2 == v && $3 == t { print $4 " on " $5; found = 1 }
+    # Dates are ISO, so they compare as strings
+    cutoff=$(date -d "-${AUR_DEVEL_RETRY_DAYS} days" +%Y-%m-%d)
+    awk -F'\t' -v p="$pkg" -v v="$version" -v t="$toolchain" -v c="$cutoff" \
+        '$1 == p && $2 == v && $3 == t && (v != "latest-commit" || $5 > c) {
+             print $4 " on " $5; found = 1
+         }
          END { exit !found }' "$file"
 }
 
@@ -135,7 +159,7 @@ aur_run_step() {
         echo "### ${label} :: $(date '+%Y-%m-%d %H:%M:%S')"
     } >> "$log"
 
-    "$@" >> "$log" 2>&1 < <(aur_auto_answers) || rc=$?
+    aur_untranslated "$@" >> "$log" 2>&1 < <(aur_auto_answers) || rc=$?
 
     if [[ $rc -eq 0 ]]; then
         echo -e "${GREEN}ok${RESET}"
@@ -270,6 +294,12 @@ aur_makepkg_build() {
     aur_fetch_repo "$pkg" "$log" || return 1
     dir="$(aur_repo_dir "$pkg")"
 
+    # The PKGBUILD runs from here on, so the checkout must be the one the
+    # review approved, or pass the review now (the build-time gate, aurscan.sh)
+    if ! aur_gate_check "$dir"; then
+        return 1
+    fi
+
     # A repository that does not build the package asked for must stop here,
     # before --syncdeps installs its dependencies and the build replaces the
     # installed package with different software. .SRCINFO was checked above;
@@ -379,11 +409,12 @@ aur_report_file_conflicts() {
 #   3. makepkg on an older installed compiler, when the build hit an ICE
 #
 # Sets AUR_LAST_REASON to a short description when every path failed, so the
-# caller can record it.
+# caller can record it. Returns 2 instead of 1 when the PKGBUILD review stopped
+# the build: that package is held back, not unbuildable.
 AUR_LAST_REASON=""
 aur_upgrade_one() {
     local helper="$1" pkg="$2"
-    local log stamp compiler
+    local log stamp compiler held
     stamp="$(date +%Y%m%d-%H%M%S)"
     log="$(aur_log_root)/${pkg}-${stamp}.log"
     AUR_LAST_REASON=""
@@ -392,12 +423,22 @@ aur_upgrade_one() {
 
     if aur_run_step "helper" "$log" aur_helper_rebuild "$helper" "$pkg"; then
         aur_clear_failure "$pkg"
+        aur_gate_forget "$pkg"
         return 0
     fi
 
+    # If the gate stopped paru's newer checkout, makepkg still builds the one
+    # the review approved
     if aur_run_step "makepkg" "$log" aur_makepkg_build "$pkg" "$log"; then
         aur_clear_failure "$pkg"
+        aur_gate_forget "$pkg"
         return 0
+    fi
+
+    if held=$(aur_gate_held_reason "$pkg"); then
+        AUR_LAST_REASON="DANGER at build time: ${held}"
+        aur_gate_forget "$pkg"
+        return 2
     fi
 
     if aur_log_has_ice "$log"; then

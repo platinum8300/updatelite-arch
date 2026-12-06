@@ -95,11 +95,8 @@ aur_scan_findings() {
     '
 }
 
-# Review one pending package.
-#
-# Fetches its AUR repository into the same checkout the makepkg fallback builds
-# from, runs the scanner on it and returns the scanner's verdict (3 also when
-# the repository could not be fetched). Leaves behind:
+# Run the scanner on the checkout in $1 and return its verdict, 3 also when it
+# exits abnormally. $2 names the package in the report file. Leaves behind:
 #   AUR_SCAN_SUMMARY  distinct titles of the dangerous findings, or of the
 #                     warnings when nothing is dangerous, joined by "; "
 #   AUR_SCAN_COUNT    how many findings that summary stands for
@@ -108,20 +105,11 @@ aur_scan_findings() {
 AUR_SCAN_SUMMARY=""
 AUR_SCAN_COUNT=0
 AUR_SCAN_REPORT=""
-aur_scan_package() {
-    local pkg="$1" dir json="" rc=0 fetch_log want findings
+aur_scan_dir() {
+    local dir="$1" name="$2" json="" rc=0 want findings
     AUR_SCAN_SUMMARY=""
     AUR_SCAN_COUNT=0
     AUR_SCAN_REPORT=""
-
-    fetch_log=$(mktemp)
-    if ! aur_fetch_repo "$pkg" "$fetch_log" >> "$fetch_log" 2>&1; then
-        rm -f "$fetch_log"
-        AUR_SCAN_SUMMARY="could not fetch its AUR repository"
-        return 3
-    fi
-    rm -f "$fetch_log"
-    dir="$(aur_repo_dir "$pkg")"
 
     json=$("$AUR_SCAN_BIN" --json "$dir" 2>/dev/null) || rc=$?
     case "$rc" in
@@ -135,7 +123,7 @@ aur_scan_package() {
     fi
 
     if [[ $rc -eq 1 || $rc -eq 2 ]]; then
-        AUR_SCAN_REPORT="$(aur_scan_log_root)/${pkg}-$(date +%Y%m%d-%H%M%S).json"
+        AUR_SCAN_REPORT="$(aur_scan_log_root)/${name}-$(date +%Y%m%d-%H%M%S).json"
         printf '%s\n' "$json" > "$AUR_SCAN_REPORT"
 
         want="warning"
@@ -150,4 +138,206 @@ aur_scan_package() {
     fi
 
     return $rc
+}
+
+# Review one pending package.
+#
+# Fetches its AUR repository into the same checkout the makepkg fallback builds
+# from and scans it (aur_scan_dir). A repository that cannot be fetched, or
+# that turns out to build something else, returns 3 with the reason in
+# AUR_SCAN_SUMMARY. AUR_SCAN_DIR is the checkout that was reviewed.
+AUR_SCAN_DIR=""
+aur_scan_package() {
+    local pkg="$1" fetch_log msg="" rc=0
+    AUR_SCAN_SUMMARY=""
+    AUR_SCAN_COUNT=0
+    AUR_SCAN_REPORT=""
+    AUR_SCAN_DIR=""
+
+    # git's output goes to the log, which is only kept while fetching; what
+    # aur_fetch_repo prints itself is the reason a repository was refused.
+    fetch_log=$(mktemp)
+    msg=$(aur_fetch_repo "$pkg" "$fetch_log") || rc=$?
+    rm -f "$fetch_log"
+    if [[ $rc -ne 0 ]]; then
+        AUR_SCAN_SUMMARY="${msg:-could not fetch its AUR repository}"
+        return 3
+    fi
+
+    AUR_SCAN_DIR="$(aur_repo_dir "$pkg")"
+    aur_scan_dir "$AUR_SCAN_DIR" "$pkg"
+}
+
+# ---------------------------------------------------------------------------
+# Warnings already seen
+#
+# The review reads the whole PKGBUILD, not what changed, so a package that
+# legitimately does something worth a warning raises it on every release.
+# Listing the same titles each time teaches the eye to skip them, so a warning
+# is spelled out when it is new and summarised once it has been seen.
+# ---------------------------------------------------------------------------
+
+aur_scan_seen_file() {
+    printf '%s\n' "${XDG_CACHE_HOME:-$HOME/.cache}/updatelite/scan-warnings"
+}
+
+# Succeed when the last review of $1 raised exactly the warnings in $2.
+aur_scan_warnings_seen() {
+    local pkg="$1" summary="$2" file
+    file="$(aur_scan_seen_file)"
+    [[ -f "$file" ]] || return 1
+    awk -F'\t' -v p="$pkg" -v s="$summary" '$1 == p && $2 == s { found = 1 } END { exit !found }' "$file"
+}
+
+aur_scan_remember_warnings() {
+    local pkg="$1" summary="$2" file tmp
+    file="$(aur_scan_seen_file)"
+    tmp="${file}.tmp"
+    if [[ -z "$summary" && ! -f "$file" ]]; then
+        return 0
+    fi
+    mkdir -p "$(dirname "$file")"
+    touch "$file"
+    awk -F'\t' -v p="$pkg" '$1 != p' "$file" > "$tmp" || true
+    if [[ -n "$summary" ]]; then
+        printf '%s\t%s\n' "$pkg" "$summary" >> "$tmp"
+    fi
+    mv -f "$tmp" "$file"
+}
+
+# ---------------------------------------------------------------------------
+# The build-time gate
+#
+# The review runs on updateLITE's own checkout, and paru then fetches the
+# repository again to build it. Whatever reaches the AUR in between, and any
+# AUR dependency paru pulls in that was never pending here, would be built
+# unreviewed. So paru is given a makepkg that checks first: paru runs makepkg
+# in the checkout it is about to build, before anything from the PKGBUILD has
+# run, and the wrapper hands over to the real makepkg only for the exact commit
+# the review approved, or after reviewing what is there now with the same rules.
+# The makepkg fallback builds through the same check.
+# ---------------------------------------------------------------------------
+
+AUR_SCAN_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/aurscan.sh"
+
+# Per-run state: a directory holding the wrapper and three lists, one file per
+# package base. approved/ is what the review let through, passed/ what the gate
+# reviewed and let through itself, held/ what it stopped, with the reason.
+# Empty when there is no review, and then nothing is gated.
+AUR_GATE_DIR=""
+AUR_GATE_ARGS=()
+
+aur_gate_open() {
+    local makepkg_bin scan_bin
+
+    AUR_GATE_DIR=""
+    AUR_GATE_ARGS=()
+    if [[ "$(aur_scan_state)" != "on" ]]; then
+        return 0
+    fi
+    makepkg_bin=$(command -v makepkg) || return 0
+    scan_bin=$(command -v "$AUR_SCAN_BIN") || return 0
+
+    AUR_GATE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/updatelite-gate.XXXXXX") || { AUR_GATE_DIR=""; return 0; }
+    mkdir -p "$AUR_GATE_DIR/approved" "$AUR_GATE_DIR/passed" "$AUR_GATE_DIR/held"
+
+    {
+        echo '#!/usr/bin/env bash'
+        echo '# updateLITE: review what paru is about to build, then run makepkg'
+        printf 'source %q\n' "$AUR_SCAN_LIB"
+        printf 'AUR_GATE_DIR=%q\n' "$AUR_GATE_DIR"
+        printf 'AUR_SCAN_BIN=%q\n' "$scan_bin"
+        printf 'AUR_SCAN_TRUST=%q\n' "${AUR_SCAN_TRUST:-}"
+        printf 'LOG_DIR=%q\n' "${LOG_DIR:-$HOME/logs/updatelite}"
+        # shellcheck disable=SC2016  # written for the wrapper to expand
+        echo 'aur_gate_check "$PWD" || exit 1'
+        printf 'exec %q "$@"\n' "$makepkg_bin"
+    } > "$AUR_GATE_DIR/makepkg"
+    chmod +x "$AUR_GATE_DIR/makepkg"
+
+    AUR_GATE_ARGS=(--makepkg "$AUR_GATE_DIR/makepkg")
+}
+
+aur_gate_close() {
+    if [[ -n "$AUR_GATE_DIR" ]]; then
+        rm -rf "$AUR_GATE_DIR"
+    fi
+    AUR_GATE_DIR=""
+    AUR_GATE_ARGS=()
+}
+
+# Record that the review let the checkout in $1 through.
+aur_gate_approve() {
+    local dir="$1" head
+    if [[ -z "$AUR_GATE_DIR" || -z "$dir" ]]; then
+        return 0
+    fi
+    head=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || return 0
+    printf '%s\n' "$head" > "$AUR_GATE_DIR/approved/$(basename "$dir")"
+}
+
+# Trust is given by package name; a checkout is trusted when its base or any
+# package it builds is.
+aur_gate_trusted() {
+    local dir="$1" name
+    aur_scan_trusted "$(basename "$dir")" && return 0
+    while IFS= read -r name; do
+        aur_scan_trusted "$name" && return 0
+    done < <(awk -F' = ' '/^pkgname = / { print $2 }' "$dir/.SRCINFO" 2>/dev/null)
+    return 1
+}
+
+# Decide whether the checkout in $1 may be built. A clean checkout of a commit
+# that was approved or already passed goes straight through; anything else is
+# reviewed now, and a dangerous verdict on an untrusted package stops it, with
+# the reason left in held/. A checkout the scanner cannot read is built, as
+# everywhere else.
+aur_gate_check() {
+    local dir="$1" base head="" list rc=0
+    if [[ -z "$AUR_GATE_DIR" ]]; then
+        return 0
+    fi
+    base=$(basename "$dir")
+
+    if head=$(git -C "$dir" rev-parse HEAD 2>/dev/null) && git -C "$dir" diff --quiet HEAD 2>/dev/null; then
+        for list in approved passed; do
+            if [[ -f "$AUR_GATE_DIR/$list/$base" && "$(< "$AUR_GATE_DIR/$list/$base")" == "$head" ]]; then
+                return 0
+            fi
+        done
+    else
+        # Not a clean checkout of a commit: never remembered as passed
+        head=""
+    fi
+
+    aur_scan_dir "$dir" "$base" || rc=$?
+    if [[ $rc -eq 2 ]] && ! aur_gate_trusted "$dir"; then
+        printf '%s\n' "${AUR_SCAN_SUMMARY:-dangerous pattern}" > "$AUR_GATE_DIR/held/$base"
+        echo "==> ERROR: updateLITE held back ${base}: the PKGBUILD review found: ${AUR_SCAN_SUMMARY:-a dangerous pattern}" >&2
+        if [[ -n "$AUR_SCAN_REPORT" ]]; then
+            echo "    report: ${AUR_SCAN_REPORT}" >&2
+        fi
+        return 1
+    fi
+
+    if [[ -n "$head" ]]; then
+        printf '%s\n' "$head" > "$AUR_GATE_DIR/passed/$base"
+    fi
+    return 0
+}
+
+# Print why the gate stopped the base package $1 is built from, if it did.
+aur_gate_held_reason() {
+    local file
+    if [[ -z "$AUR_GATE_DIR" ]]; then
+        return 1
+    fi
+    file="$AUR_GATE_DIR/held/$(aur_pkgbase "$1")"
+    [[ -f "$file" ]] && cat "$file"
+}
+
+aur_gate_forget() {
+    if [[ -n "$AUR_GATE_DIR" ]]; then
+        rm -f "$AUR_GATE_DIR/held/$(aur_pkgbase "$1")"
+    fi
 }
