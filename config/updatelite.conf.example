@@ -13,7 +13,7 @@
 # System packages via pacman
 ENABLE_PACMAN=true
 
-# AUR packages via paru/yay/shelly
+# AUR packages via paru
 ENABLE_AUR=true
 
 # Flatpak applications
@@ -28,10 +28,6 @@ ENABLE_FIRMWARE=true
 # ─────────────────────────────────────────────────────────────
 # AUR SETTINGS
 # ─────────────────────────────────────────────────────────────
-
-# Preferred AUR helper: paru, yay, shelly, or auto (detect)
-# auto prefers shelly, then paru, then yay (shelly is the CachyOS default since 2026)
-AUR_HELPER=auto
 
 # Packages to skip during AUR updates (space-separated)
 # Example: AUR_SKIP_PACKAGES=nvidia-dkms-git linux-cachyos

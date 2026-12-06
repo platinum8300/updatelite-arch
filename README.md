@@ -10,7 +10,8 @@ A modular, user-friendly script that handles system updates, cleanup, and mainte
 
 ## Features
 
-- **Unified Updates**: Pacman, AUR (paru/yay/shelly), Flatpak, and Docker
+- **Unified Updates**: Pacman, AUR (through paru, the build engine of the
+  CachyOS Package Installer), Flatpak, and Docker
 - **AUR that keeps going**: a package the helper cannot build is retried with
   `makepkg`, and once more on an older GCC if the compiler crashed. Whatever
   still cannot be built is remembered, so it is reported in one line instead of
@@ -63,7 +64,6 @@ updatelite --create-config
 | `ENABLE_AUR` | true | Update AUR packages |
 | `ENABLE_FLATPAK` | true | Update Flatpak apps |
 | `ENABLE_DOCKER` | false | Update Docker images |
-| `AUR_HELPER` | auto | paru, yay, shelly, or auto-detect |
 | `CLEANUP_ORPHANS` | true | Remove orphan packages |
 | `CLEANUP_CACHE` | true | Clean package cache |
 | `JOURNAL_VACUUM_DAYS` | 7 | Keep journal for N days |
@@ -79,7 +79,7 @@ See [config/updatelite.conf.example](config/updatelite.conf.example) for all opt
 
 **Recommended:**
 - pacman-contrib (provides `checkupdates`, used by `--dry-run`)
-- paru, yay, or shelly (for AUR support)
+- paru (for AUR support)
 
 ## CLI Options
 

@@ -14,7 +14,6 @@ test_defaults() {
     [[ "$ENABLE_PACMAN" == "true" ]] || exit 1
     [[ "$ENABLE_AUR" == "true" ]] || exit 1
     [[ "$ENABLE_DOCKER" == "false" ]] || exit 1
-    [[ "$AUR_HELPER" == "auto" ]] || exit 1
 }
 
 # Test 2: detect_distro returns a usable lowercase id on any distro
@@ -35,7 +34,25 @@ test_distro_display_name() {
 test_detect_aur_helper() {
     local helper
     helper=$(detect_aur_helper)
-    [[ "$helper" == "shelly" || "$helper" == "paru" || "$helper" == "yay" || "$helper" == "none" ]] || exit 1
+    [[ "$helper" == "paru" || "$helper" == "none" ]] || exit 1
+}
+
+# Test 3b: a leftover AUR_HELPER line is ignored, not set
+#
+# paru is the only helper now; configs written for earlier versions still carry
+# the key, and it must not leak into the environment the run sees.
+test_aur_helper_key_ignored() {
+    local tmp
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' RETURN
+
+    CONFIG_FILE="$tmp/config"
+    printf 'AUR_HELPER=paru\nENABLE_AUR=false\n' > "$CONFIG_FILE"
+    unset AUR_HELPER
+    load_config
+    [[ -z "${AUR_HELPER:-}" ]] || exit 1
+    [[ "$ENABLE_AUR" == "false" ]] || exit 1
+    ENABLE_AUR=true
 }
 
 # Test 4: LOG_DIR is expanded the way the default config writes it
@@ -70,6 +87,7 @@ test_defaults
 test_detect_distro
 test_distro_display_name
 test_detect_aur_helper
+test_aur_helper_key_ignored
 test_log_dir_expansion
 
 exit 0

@@ -217,11 +217,10 @@ aur_install_built() {
 
 # Build and install one package straight from its AUR git repository.
 #
-# This is the way around a helper's own defects. Shelly 3.1.1, for instance,
-# does not extract .pkg.zst sources and ignores arch-specific source_x86_64
-# arrays, so darkly-bin and electron41-bin cannot be built through it at all
-# while makepkg builds and installs both without complaint. The clone is kept
-# between runs so already downloaded sources are not fetched again.
+# This is the way around a helper's own defects: whatever trips the helper up
+# in fetching or preparing sources, makepkg reading the PKGBUILD directly is the
+# reference behaviour. The clone is kept between runs so already downloaded
+# sources are not fetched again.
 aur_makepkg_build() {
     local pkg="$1" log="$2"
     local base dir
@@ -292,16 +291,14 @@ aur_makepkg_build_with_compiler() {
 # Files that block an install
 # ---------------------------------------------------------------------------
 
-# Extract conflicting paths from either wording: pacman reports
-# "<pkg>: /path exists in filesystem", Shelly reports "<pkg> in file /path".
+# Extract the conflicting paths from pacman's "<pkg>: /path exists in
+# filesystem" lines.
 aur_conflicting_paths() {
     local log="$1"
 
-    {
-        grep -oE 'in file /[^[:space:]]+' "$log" 2>/dev/null | sed 's|^in file ||'
-        grep -oE '/[^[:space:]]+ exists in filesystem' "$log" 2>/dev/null \
-            | sed 's| exists in filesystem$||'
-    } | sort -u
+    grep -oE '/[^[:space:]]+ exists in filesystem' "$log" 2>/dev/null \
+        | sed 's| exists in filesystem$||' \
+        | sort -u
 }
 
 aur_log_has_file_conflict() {

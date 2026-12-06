@@ -78,7 +78,7 @@ cleanup_user_caches() {
     # AUR build cache — remove clone dirs older than MAX_DAYS
     if [[ "$CLEANUP_USER_CACHE_AUR_BUILDS" == "true" ]]; then
         local aur_freed=0
-        for cache_dir in "$HOME/.cache/paru/clone" "$HOME/.cache/yay"; do
+        for cache_dir in "$HOME/.cache/paru/clone"; do
             if [[ -d "$cache_dir" ]]; then
                 local before after freed
                 before=$(du -sm "$cache_dir" 2>/dev/null | awk '{print $1}' || echo 0)
@@ -185,16 +185,11 @@ cleanup_cache() {
     # and the cache was never cleaned there.
     sudo pacman -Sc --noconfirm >/dev/null 2>&1 || true
 
-    # Clean the AUR helper's own cache. Pacman-style helpers (paru/yay) keep a
-    # build/clone cache that -Sc prunes; Shelly builds in ephemeral temp dirs,
-    # so the pacman -Sc above already covers everything it would leave behind.
-    local aur_helper
-    aur_helper=$(detect_aur_helper)
-    case "$aur_helper" in
-        paru|yay)
-            "$aur_helper" -Sc --noconfirm >/dev/null 2>&1 || true
-            ;;
-    esac
+    # Clean paru's own cache: -Sc prunes the clones of packages that are no
+    # longer installed.
+    if [[ "$(detect_aur_helper)" == "paru" ]]; then
+        paru -Sc --noconfirm >/dev/null 2>&1 || true
+    fi
 
     # Get cache size after
     local cache_after

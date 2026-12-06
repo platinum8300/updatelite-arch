@@ -22,16 +22,6 @@ ENABLE_DOCKER=false
 ENABLE_FLATPAK=false
 ```
 
-### AUR Helper Selection
-
-By default, updateLITE Arch Edition auto-detects your AUR helper. To force a specific one:
-
-```bash
-AUR_HELPER=paru
-# or
-AUR_HELPER=yay
-```
-
 ### Skipping AUR Packages
 
 Some AUR packages may cause issues. Skip them:

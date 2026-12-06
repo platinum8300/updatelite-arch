@@ -23,7 +23,6 @@ declare -g ENABLE_FLATPAK="${ENABLE_FLATPAK:-true}"
 declare -g ENABLE_DOCKER="${ENABLE_DOCKER:-false}"
 declare -g ENABLE_FIRMWARE="${ENABLE_FIRMWARE:-true}"
 
-declare -g AUR_HELPER="${AUR_HELPER:-auto}"
 declare -g AUR_SKIP_PACKAGES="${AUR_SKIP_PACKAGES:-}"
 
 declare -g CLEANUP_ORPHANS="${CLEANUP_ORPHANS:-true}"
@@ -93,7 +92,7 @@ load_config() {
         # Only set known configuration keys
         case "$key" in
             ENABLE_PACMAN|ENABLE_AUR|ENABLE_FLATPAK|ENABLE_DOCKER|ENABLE_FIRMWARE|\
-            AUR_HELPER|AUR_SKIP_PACKAGES|\
+            AUR_SKIP_PACKAGES|\
             CLEANUP_ORPHANS|CLEANUP_CACHE|CLEANUP_JOURNAL|JOURNAL_VACUUM_DAYS|\
             CLEANUP_USER_CACHES|CLEANUP_USER_CACHE_PIP|CLEANUP_USER_CACHE_UV|\
             CLEANUP_USER_CACHE_AUR_BUILDS|CLEANUP_USER_CACHE_THUMBNAILS|\
@@ -126,9 +125,6 @@ ENABLE_AUR=true
 ENABLE_FLATPAK=true
 ENABLE_DOCKER=false
 ENABLE_FIRMWARE=true
-
-# AUR helper (paru/yay/shelly/auto; auto prefers shelly, then paru, then yay)
-AUR_HELPER=auto
 
 # Packages to skip during AUR update (space-separated)
 AUR_SKIP_PACKAGES=
@@ -224,41 +220,15 @@ detect_kernel() {
     fi
 }
 
-# Detect AUR helper
+# Detect the AUR helper
 #
-# Auto-detection prefers Shelly, then paru, then yay. Shelly is the native
-# package manager on CachyOS (the primary target) since 2026 and is shipped by
-# default there, so it leads; paru and yay remain as fallbacks for systems that
-# don't have Shelly. Set AUR_HELPER explicitly to override this order.
+# paru is the only one: it is the build engine the CachyOS Package Installer
+# itself drives for AUR packages, so updateLITE builds the same way the
+# graphical installer does. Prints "none" when it is not installed.
 detect_aur_helper() {
-    if [[ "$AUR_HELPER" != "auto" ]]; then
-        if command -v "$AUR_HELPER" &>/dev/null; then
-            echo "$AUR_HELPER"
-            return
-        fi
-    fi
-
-    if command -v shelly &>/dev/null; then
-        echo "shelly"
-    elif command -v paru &>/dev/null; then
+    if command -v paru &>/dev/null; then
         echo "paru"
-    elif command -v yay &>/dev/null; then
-        echo "yay"
     else
         echo "none"
     fi
-}
-
-# Classify an AUR helper by its command-line dialect.
-# Returns "shelly" for Shelly (verb-based CLI talking to libalpm directly),
-# or "pacman" for paru/yay (pacman-flag compatible wrappers).
-#
-# Matches on the basename: AUR_HELPER may name a path rather than a bare
-# command, and classifying "/usr/bin/shelly" as a pacman-style helper would send
-# every call through flags Shelly does not accept.
-aur_helper_kind() {
-    case "${1##*/}" in
-        shelly) echo "shelly" ;;
-        *)      echo "pacman" ;;
-    esac
 }

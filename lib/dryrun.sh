@@ -93,12 +93,7 @@ dry_run_aur() {
     show_section "AUR - Arch User Repository ($helper)" "${MAGENTA}" "📦"
 
     local pending="" list_rc=0
-    if [[ "$(aur_helper_kind "$helper")" == "shelly" ]]; then
-        shelly_detect_dialect "$helper"
-        pending=$(shelly_list_pending "$helper") || list_rc=$?
-    else
-        pending=$("$helper" -Qua 2>/dev/null || true)
-    fi
+    pending=$("$helper" -Qua 2>/dev/null || true)
 
     # A helper that could not be queried is not the same as a system with
     # nothing to update: say so instead of previewing a clean run.
@@ -251,7 +246,7 @@ dry_run_cleanup() {
 
         local dir
         if [[ "$CLEANUP_USER_CACHE_AUR_BUILDS" == "true" ]]; then
-            for dir in "$HOME/.cache/paru/clone" "$HOME/.cache/yay"; do
+            for dir in "$HOME/.cache/paru/clone"; do
                 [[ -d "$dir" ]] || continue
                 echo -e "${YELLOW}  → ${dir/#$HOME/\~}: entries older than ${USER_CACHE_MAX_DAYS} days would be removed${RESET}"
             done
