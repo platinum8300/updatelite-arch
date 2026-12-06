@@ -90,7 +90,8 @@ See [config/updatelite.conf.example](config/updatelite.conf.example) for all opt
 
 **Recommended:**
 - pacman-contrib (provides `checkupdates`, used by `--dry-run`)
-- paru (for AUR support)
+- paru (for AUR support; `install.sh` installs it, from the repositories on
+  CachyOS or by building `paru-bin` from the AUR on plain Arch)
 - cachyos-packageinstaller (provides `cachyos-pi-scan`, used to review AUR
   updates before building them)
 

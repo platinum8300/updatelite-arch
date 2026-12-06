@@ -33,6 +33,29 @@ system_cleanup() {
     end_section
 }
 
+# The directory updateLITE clones AUR repositories into (aur_build_root in
+# aurbuild.sh), spelled out here so the cleanup does not create it.
+aur_build_cache_dir() {
+    printf '%s\n' "${XDG_CACHE_HOME:-$HOME/.cache}/updatelite/aur-build"
+}
+
+# Remove the clone directories under $1 that nothing has modified in
+# USER_CACHE_MAX_DAYS.
+#
+# Age is read from modification times, the directory's own and its direct
+# children's, not from access times: on a noatime mount, the btrfs default on
+# CachyOS, the access time never moves past creation, so a clone used
+# yesterday read as a month old and was deleted, only to be cloned again.
+prune_stale_build_dirs() {
+    local root="$1" dir
+
+    while IFS= read -r -d '' dir; do
+        if [[ -z "$(find "$dir" -maxdepth 1 -mtime "-${USER_CACHE_MAX_DAYS}" -print -quit 2>/dev/null)" ]]; then
+            rm -rf "$dir"
+        fi
+    done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null)
+}
+
 # Clean user tool caches (pip, uv, AUR builds, thumbnails)
 cleanup_user_caches() {
     if [[ "$CLEANUP_USER_CACHES" != "true" ]]; then
@@ -75,15 +98,16 @@ cleanup_user_caches() {
         fi
     fi
 
-    # AUR build cache — remove clone dirs older than MAX_DAYS
+    # AUR build caches — remove clone dirs unused for MAX_DAYS: paru's, and the
+    # one updateLITE reviews and falls back to makepkg in
     if [[ "$CLEANUP_USER_CACHE_AUR_BUILDS" == "true" ]]; then
         local aur_freed=0
-        for cache_dir in "$HOME/.cache/paru/clone"; do
+        for cache_dir in "$HOME/.cache/paru/clone" "$(aur_build_cache_dir)"; do
             if [[ -d "$cache_dir" ]]; then
                 local before after freed
                 before=$(du -sm "$cache_dir" 2>/dev/null | awk '{print $1}' || echo 0)
                 [[ "$before" =~ ^[0-9]+$ ]] || before=0
-                find "$cache_dir" -mindepth 1 -maxdepth 1 -type d -atime "+${USER_CACHE_MAX_DAYS}" -exec rm -rf {} + 2>/dev/null || true
+                prune_stale_build_dirs "$cache_dir"
                 after=$(du -sm "$cache_dir" 2>/dev/null | awk '{print $1}' || echo 0)
                 [[ "$after" =~ ^[0-9]+$ ]] || after=0
                 freed=$((before - after))
@@ -93,7 +117,7 @@ cleanup_user_caches() {
         done
         total_freed_mb=$((total_freed_mb + aur_freed))
         if [[ $aur_freed -gt 0 ]]; then
-            echo -e "${GREEN}    ✓ AUR builds: ${aur_freed} MB freed (entries >${USER_CACHE_MAX_DAYS} days)${RESET}"
+            echo -e "${GREEN}    ✓ AUR builds: ${aur_freed} MB freed (unused for >${USER_CACHE_MAX_DAYS} days)${RESET}"
         else
             echo -e "${CYAN}    · AUR builds: up to date${RESET}"
         fi

@@ -248,6 +248,8 @@ aur_fetch_repo() {
         git clone --depth 1 "https://aur.archlinux.org/${base}.git" "$dir" >> "$log" 2>&1 || return 1
     fi
     AUR_REPO_FRESH[$base]=1
+    # Mark the clone as in use for the age-based cache cleanup
+    touch "$dir"
 
     if ! grep -qxF "pkgname = ${pkg}" "$dir/.SRCINFO" 2>/dev/null; then
         echo "${base}.git does not build ${pkg}"

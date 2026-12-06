@@ -76,9 +76,47 @@ check_requirements() {
     print_success "sudo found"
 }
 
+# Make sure paru is installed: it builds the AUR updates, as it does for the
+# CachyOS Package Installer.
+#
+# CachyOS and Chaotic-AUR carry paru in a repository. Plain Arch does not, so
+# there it is built from paru-bin in the AUR with makepkg, the standard way to
+# bootstrap an AUR helper. Failing here does not stop the installation:
+# updateLITE runs without paru and says that it skips the AUR.
+ensure_paru() {
+    if command -v paru &>/dev/null; then
+        print_success "paru found"
+        return 0
+    fi
+
+    if pacman -Si paru &>/dev/null; then
+        print_info "Installing paru from the repositories..."
+        if sudo pacman -S --needed --noconfirm paru; then
+            print_success "paru installed"
+            return 0
+        fi
+    else
+        print_info "paru is not in your repositories: building paru-bin from the AUR..."
+        local build_dir
+        build_dir=$(mktemp -d)
+        if sudo pacman -S --needed --noconfirm base-devel git \
+            && git clone --depth 1 https://aur.archlinux.org/paru-bin.git "$build_dir/paru-bin" \
+            && (cd "$build_dir/paru-bin" && makepkg -si --noconfirm); then
+            rm -rf "$build_dir"
+            print_success "paru installed"
+            return 0
+        fi
+        rm -rf "$build_dir"
+    fi
+
+    print_warning "Could not install paru: AUR updates are skipped until it is installed"
+}
+
 # Install dependencies
 install_deps() {
-    print_info "Checking optional dependencies..."
+    print_info "Checking dependencies..."
+
+    ensure_paru
 
     local to_install=()
 
@@ -92,6 +130,14 @@ install_deps() {
         print_success "Dependencies installed"
     else
         print_success "All dependencies satisfied"
+    fi
+
+    # The PKGBUILD review uses cachyos-pi-scan from the CachyOS Package
+    # Installer. It is a graphical app with its own dependencies, so it is
+    # recommended rather than installed.
+    if ! command -v cachyos-pi-scan &>/dev/null && pacman -Si cachyos-packageinstaller &>/dev/null; then
+        print_info "Optional: install the CachyOS Package Installer to review AUR PKGBUILDs before they are built:"
+        print_info "  sudo pacman -S cachyos-packageinstaller"
     fi
 }
 

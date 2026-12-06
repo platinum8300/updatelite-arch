@@ -248,9 +248,9 @@ dry_run_cleanup() {
 
         local dir
         if [[ "$CLEANUP_USER_CACHE_AUR_BUILDS" == "true" ]]; then
-            for dir in "$HOME/.cache/paru/clone"; do
+            for dir in "$HOME/.cache/paru/clone" "$(aur_build_cache_dir)"; do
                 [[ -d "$dir" ]] || continue
-                echo -e "${YELLOW}  → ${dir/#$HOME/\~}: entries older than ${USER_CACHE_MAX_DAYS} days would be removed${RESET}"
+                echo -e "${YELLOW}  → ${dir/#$HOME/\~}: entries unused for ${USER_CACHE_MAX_DAYS} days would be removed${RESET}"
             done
         fi
         if [[ "$CLEANUP_USER_CACHE_THUMBNAILS" == "true" && -d "$HOME/.cache/thumbnails" ]]; then

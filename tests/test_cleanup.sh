@@ -60,9 +60,33 @@ test_cache_clean_locale_independent() {
     source "$PROJECT_DIR/lib/config.sh"
 }
 
+# Test 4: build caches are pruned by last modification, not by access time
+#
+# On a noatime mount the access time is the creation time, so a clone in use
+# read as old. A clone counts as used when it, or anything directly in it, was
+# modified within USER_CACHE_MAX_DAYS.
+test_prune_stale_build_dirs() {
+    local root
+    root=$(mktemp -d)
+    trap 'rm -rf "$root"' RETURN
+
+    mkdir -p "$root/old/.git" "$root/fresh/.git" "$root/fetched/.git"
+    touch -d '40 days ago' "$root/old/.git" "$root/old/PKGBUILD" "$root/old" \
+        "$root/fresh/PKGBUILD" "$root/fetched/.git" "$root/fetched"
+    # fetched: an old directory whose clone was fetched recently
+    touch "$root/fetched/.git/FETCH_HEAD" "$root/fetched/.git"
+
+    USER_CACHE_MAX_DAYS=30
+    prune_stale_build_dirs "$root"
+
+    [[ ! -e "$root/old" ]] || exit 1
+    [[ -d "$root/fresh" && -d "$root/fetched" ]] || exit 1
+}
+
 # Run tests
 test_functions_exist
 test_modules_disable
 test_cache_clean_locale_independent
+test_prune_stale_build_dirs
 
 exit 0
