@@ -167,7 +167,7 @@ test_paru_holds_and_ignore() {
     reset_aur_tracking
 }
 
-# Test 6b: --retry-failed sets a remembered failure aside for one run
+# Test 7: --retry-failed sets a remembered failure aside for one run
 #
 # The package is built again, and once it is installed the record goes away,
 # so a later run does not hold back a version that built fine.
@@ -229,7 +229,7 @@ STUB
     chmod +x "$state/cachyos-pi-scan"
 }
 
-# Test 7: the scanner's JSON is read finding by finding
+# Test 8: the scanner's JSON is read finding by finding
 #
 # An excerpt is a line of shell and can hold braces ("build(){ ... }"); only
 # the structural lines of the findings array may open and close a finding.
@@ -263,7 +263,7 @@ test_scan_findings_parse() {
     [[ "$out" == $'danger\tDownloads a script and runs it directly\nwarning\tAsks for "administrator" rights' ]] || exit 1
 }
 
-# Test 8: the PKGBUILD review decides what is built
+# Test 9: the PKGBUILD review decides what is built
 #
 # A dangerous verdict holds the package back and keeps it away from paru,
 # unless the package is trusted; warnings are reported and the build goes on.
@@ -307,7 +307,7 @@ test_scan_verdicts() {
     source "$PROJECT_DIR/lib/aurbuild.sh"
 }
 
-# Test 9: no review, or no reviewable package, never stops the update
+# Test 10: no review, or no reviewable package, never stops the update
 #
 # With the review switched off, with the scanner not installed, or with a
 # repository that cannot be fetched, the package is built as it was before the
@@ -362,7 +362,7 @@ test_scan_unavailable() {
     source "$PROJECT_DIR/lib/aurbuild.sh"
 }
 
-# Test 9: a package that already failed at this version is not attempted again
+# Test 11: a package that already failed at this version is not attempted again
 #
 # The point of the record is to stop paying for a build that cannot succeed on
 # every single run; it must also expire on its own when a new version appears.
@@ -388,7 +388,7 @@ test_aur_failure_memory() {
     return 0
 }
 
-# Test 11: the package base is read from the local database
+# Test 12: the package base is read from the local database
 #
 # AUR repositories are named after the base. "surge" is built from
 # surge-cli.git, and cloning surge.git by name built an unrelated synthesizer.
@@ -418,7 +418,7 @@ test_aur_pkgbase() {
     unset -f pacman pacman-conf
 }
 
-# Test 12: makepkg clones the base and refuses a repository that does not
+# Test 13: makepkg clones the base and refuses a repository that does not
 # build the package asked for, before anything is built or installed
 test_aur_makepkg_repo_check() {
     # Other tests replace aur_makepkg_build with a stub; restore the real one
@@ -443,6 +443,7 @@ test_aur_makepkg_repo_check() {
         fi
     }
     makepkg() {
+        echo "$1" >> "$stub_dir/makepkg_calls"
         if [[ "$1" == "--printsrcinfo" ]]; then
             printf 'pkgbase = ul-base\n\tpkgdesc = stub\n\npkgname = %s\n' "$(cat "$stub_dir/builds")"
             return 0
@@ -455,6 +456,9 @@ test_aur_makepkg_repo_check() {
     aur_makepkg_build ul-wanted "$stub_dir/log" >/dev/null 2>&1 && exit 1
     [[ "$(cat "$stub_dir/cloned")" == "https://aur.archlinux.org/ul-base.git" ]] || exit 1
     [[ ! -e "$stub_dir/built" && ! -e "$stub_dir/installed" ]] || exit 1
+    # The repository was identified from .SRCINFO alone: makepkg, which sources
+    # the PKGBUILD, never ran, so a package under review executes nothing
+    [[ ! -e "$stub_dir/makepkg_calls" ]] || exit 1
 
     echo "ul-wanted" > "$stub_dir/builds"
     rm -rf "$stub_dir/cache"
@@ -465,7 +469,7 @@ test_aur_makepkg_repo_check() {
     source "$PROJECT_DIR/lib/aurbuild.sh"
 }
 
-# Test 13: of a split package base, only what is already installed is installed
+# Test 14: of a split package base, only what is already installed is installed
 test_aur_install_built_split() {
     local stub_dir
     stub_dir=$(mktemp -d)
@@ -501,7 +505,7 @@ test_aur_install_built_split() {
     unset -f makepkg pacman sudo
 }
 
-# Test 14: progress meters in a failed build's log keep the tail's indent
+# Test 15: progress meters in a failed build's log keep the tail's indent
 test_aur_error_tail_progress() {
     local stub_dir out
     stub_dir=$(mktemp -d)

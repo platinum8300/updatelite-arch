@@ -5,6 +5,81 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-06
+
+CachyOS replaced Shelly with its own CachyOS Package Installer. That installer
+is a graphical app with no command line for unattended upgrades, and it does
+not build AUR packages itself: it drives paru, and reviews each PKGBUILD with
+`cachyos-pi-scan` first. updateLITE now does the same, unattended.
+
+### Removed
+- Shelly support, in full: the backend, its CLI dialect detection, its tests and
+  its documentation.
+- yay support. paru is the only AUR helper.
+- The `AUR_HELPER` option. With a single helper there is nothing to choose; a
+  leftover line in an existing config is ignored.
+
+### Added
+- PKGBUILD review with `cachyos-pi-scan`, the checker of the CachyOS Package
+  Installer, before every AUR update is built. It only reads text; nothing from
+  the package runs. A package with a dangerous pattern is held back, kept away
+  from paru through `--ignore`, and listed in the summary with the reason;
+  warnings are shown next to the package and the build goes ahead. The full
+  report of anything flagged is kept in `$LOG_DIR/scan/`. Without the scanner
+  installed, AUR updates are built unreviewed and the AUR section says so.
+  - `ENABLE_AUR_SCAN` (default `true`) switches the review off.
+  - `AUR_SCAN_TRUST` lists packages that are reviewed but never held back.
+  - The dry run makes the same decisions and says what would be held back.
+- `--retry-failed`, which the AUR section had been advertising without the
+  option existing: for one run, packages held back after a failed build are
+  built again.
+- Mirror ranking with `cachyos-rate-mirrors` before syncing, only when
+  `/etc/pacman.d/mirrorlist` is older than `RATE_MIRRORS_MAX_AGE_DAYS` (10).
+  CachyOS ranks mirrors on a timer; this covers a timer that did not run. On by
+  default (`RATE_MIRRORS`), skipped where the tool is not installed, and a
+  failure keeps the current list.
+- `install.sh` installs paru: from the repositories on CachyOS and Chaotic-AUR,
+  or by building `paru-bin` from the AUR on plain Arch. It recommends the CachyOS
+  Package Installer when the scanner is missing.
+- `--version` shows the paru version, the CachyOS Package Installer when it is
+  installed, and whether PKGBUILD review is on.
+- The summary shows how many AUR packages were held back, and lists each one
+  with its reason.
+
+### Changed
+- The paru backend gets the resilient build path that only the Shelly backend
+  had: one bulk `paru -Sua`, then the escalation (paru, makepkg, makepkg on an
+  older GCC after an internal compiler error) one package at a time for
+  whatever is still pending, with a log per package and a memory of what cannot
+  be built at that version. Packages held back reach paru through `--ignore`,
+  so they no longer force every other package down the slow path. Build output
+  is no longer discarded.
+- Repositories cloned for the review and the makepkg fallback are identified
+  from their static `.SRCINFO` rather than `makepkg --printsrcinfo`, which
+  sources the PKGBUILD, so nothing runs before the review. A repository is
+  fetched once per run, so a fallback build compiles exactly what was reviewed.
+- Installing a package by any path clears its failure record.
+
+### Fixed
+- A paru query that failed was reported as "all AUR packages are up to date":
+  paru exits 1 both when nothing is pending and when it fails. A query now
+  counts as failed only when it also printed an error.
+- AUR build caches were aged by access time, which on a noatime mount, the
+  btrfs default on CachyOS, is the creation time: clones in use were deleted
+  and cloned again after 30 days. Age now comes from modification times.
+- `~/.cache/updatelite/aur-build` was never cleaned. It is pruned with paru's
+  clone cache under `CLEANUP_USER_CACHE_AUR_BUILDS`.
+
+### Upgrading
+- If you used Shelly or yay, install paru (`./install.sh` does it). Without it,
+  AUR updates are skipped and the run says so.
+- `AUR_HELPER` in `~/.config/updatelite/config` is ignored and can be removed.
+- The first cleanup after upgrading removes clones in `~/.cache/updatelite/aur-build`
+  that were not modified in the last 30 days.
+- To review AUR updates, install the CachyOS Package Installer
+  (`sudo pacman -S cachyos-packageinstaller`); it is preinstalled on current
+  CachyOS.
+
 ## [1.5.1] - 2026-10-24
 
 ### Fixed
