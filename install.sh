@@ -83,8 +83,12 @@ check_requirements() {
 # there it is built from paru-bin in the AUR with makepkg, the standard way to
 # bootstrap an AUR helper. Failing here does not stop the installation:
 # updateLITE runs without paru and says that it skips the AUR.
+have_command() {
+    command -v "$1" &>/dev/null
+}
+
 ensure_paru() {
-    if command -v paru &>/dev/null; then
+    if have_command paru; then
         print_success "paru found"
         return 0
     fi
@@ -120,7 +124,8 @@ install_deps() {
 
     local to_install=()
 
-    if ! command -v paccache &>/dev/null; then
+    # pacman-contrib provides checkupdates, which the dry run uses
+    if ! have_command checkupdates; then
         to_install+=("pacman-contrib")
     fi
 
@@ -135,7 +140,7 @@ install_deps() {
     # The PKGBUILD review uses cachyos-pi-scan from the CachyOS Package
     # Installer. It is a graphical app with its own dependencies, so it is
     # recommended rather than installed.
-    if ! command -v cachyos-pi-scan &>/dev/null && pacman -Si cachyos-packageinstaller &>/dev/null; then
+    if ! have_command cachyos-pi-scan && pacman -Si cachyos-packageinstaller &>/dev/null; then
         print_info "Optional: install the CachyOS Package Installer to review AUR PKGBUILDs before they are built:"
         print_info "  sudo pacman -S cachyos-packageinstaller"
     fi
@@ -176,14 +181,16 @@ install_files() {
     fi
 }
 
-# Detect current shell
-# $SHELL can be missing or misleading (nested sessions, sandboxed tool
-# environments), so fall back to the login shell from the user database.
+# Detect the user's shell: the login shell in the user database, which is the
+# one the user chose. $SHELL is only the fallback: nested sessions, terminal
+# emulators and tool sandboxes leave it naming another shell, and trusting it
+# first set up zsh for a fish user.
 detect_shell() {
-    local shell_path="${SHELL:-}"
+    local shell_path=""
 
-    if [[ -z "$shell_path" ]] || ! command -v "$shell_path" &>/dev/null; then
-        shell_path=$(getent passwd "$(id -un)" | cut -d: -f7)
+    shell_path=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7) || shell_path=""
+    if [[ -z "$shell_path" ]]; then
+        shell_path="${SHELL:-}"
     fi
 
     basename "${shell_path:-sh}"
@@ -220,11 +227,19 @@ setup_shell() {
 
     # Setup shell-specific integration
     local install_shell="$HOME/.local/share/updatelite/shell-integration"
+    local fish_conf="$HOME/.config/fish/conf.d"
+
+    # A fish integration installed earlier is kept current whatever the
+    # detected shell, so an upgrade never leaves stale completions behind
+    if [[ "$current_shell" != "fish" && -f "$fish_conf/updatelite.fish" \
+        && -f "$install_shell/updatelite.fish" ]]; then
+        cp "$install_shell/updatelite.fish" "$fish_conf/"
+        print_success "Fish integration updated"
+    fi
 
     case "$current_shell" in
         fish)
             if [[ -f "$install_shell/updatelite.fish" ]]; then
-                local fish_conf="$HOME/.config/fish/conf.d"
                 mkdir -p "$fish_conf"
                 cp "$install_shell/updatelite.fish" "$fish_conf/"
                 print_success "Fish integration installed"
@@ -293,4 +308,7 @@ main() {
     echo ""
 }
 
-main "$@"
+# Run only when executed, so the tests can source the functions
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

@@ -62,6 +62,27 @@ remove_files() {
         rm -f "$FISH_INTEGRATION"
         print_success "Removed: $FISH_INTEGRATION"
     fi
+
+    # Remove the cache: AUR clones, review state and the memory of failed
+    # builds. The clones alone can take hundreds of megabytes.
+    local cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/updatelite"
+    if [[ -d "$cache_dir" ]]; then
+        rm -rf "$cache_dir"
+        print_success "Removed: $cache_dir"
+    fi
+
+    # bash and zsh source the integration from their rc file, which is the
+    # user's to edit
+    local rc
+    for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
+        if [[ -f "$rc" ]] && grep -q 'updatelite/shell-integration' "$rc"; then
+            print_info "Remove the updatelite line from $rc"
+        fi
+    done
+
+    if [[ -d "$HOME/logs/updatelite" ]]; then
+        print_info "Logs kept at $HOME/logs/updatelite"
+    fi
 }
 
 # Handle config
