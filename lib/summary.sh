@@ -70,7 +70,11 @@ show_summary() {
 
     # Statistics in compact format
     echo -e "  ${BOLD}${BLUE}PACMAN${RESET}    ${GREEN}▲${RESET} ${pacman_upgraded} upgraded  ${BLUE}○${RESET} ${pacman_installed} new"
-    echo -e "  ${BOLD}${MAGENTA}AUR${RESET}       ${GREEN}▲${RESET} ${UPDATES_AUR} upgraded  ${RED}✗${RESET} ${UPDATES_AUR_FAILED} failed"
+    local aur_held_note=""
+    if [[ ${#AUR_HELD[@]} -gt 0 ]]; then
+        aur_held_note="  ${YELLOW}⏸${RESET} ${#AUR_HELD[@]} held"
+    fi
+    echo -e "  ${BOLD}${MAGENTA}AUR${RESET}       ${GREEN}▲${RESET} ${UPDATES_AUR} upgraded  ${RED}✗${RESET} ${UPDATES_AUR_FAILED} failed${aur_held_note}"
     if [[ "$ENABLE_DOCKER" == "true" ]]; then
         echo -e "  ${BOLD}${CYAN}FLATPAK${RESET}   ${GREEN}▲${RESET} ${UPDATES_FLATPAK} upgraded  ${BLUE}🐋${RESET} Docker: ${UPDATES_DOCKER}"
     else
@@ -167,6 +171,22 @@ show_summary() {
     if [[ "$has_updates" == "false" ]]; then
         echo -e "  ${DIM}┌─────────────────────────────────────────────────────${RESET}"
         echo -e "  ${DIM}│${RESET}  ${GREEN}✓${RESET} ${DIM}System already up to date - No changes${RESET}"
+        echo -e "  ${DIM}└─────────────────────────────────────────────────────${RESET}"
+        echo ""
+    fi
+
+    # ─────────────────────────────────────────────────────────────
+    # AUR packages held back, and why: nothing was attempted for these,
+    # so they are listed apart from what changed
+    # ─────────────────────────────────────────────────────────────
+    if [[ ${#AUR_HELD[@]} -gt 0 ]]; then
+        echo -e "  ${BOLD}${YELLOW}⏸ AUR HELD BACK${RESET} ${DIM}(${#AUR_HELD[@]})${RESET}"
+        echo -e "  ${DIM}┌─────────────────────────────────────────────────────${RESET}"
+        local held_entry
+        for held_entry in "${AUR_HELD[@]}"; do
+            echo -e "  ${DIM}│${RESET}  ${YELLOW}⏸${RESET} ${WHITE}${held_entry%%|*}${RESET}"
+            echo -e "  ${DIM}│${RESET}    ${DIM}${held_entry#*|}${RESET}"
+        done
         echo -e "  ${DIM}└─────────────────────────────────────────────────────${RESET}"
         echo ""
     fi

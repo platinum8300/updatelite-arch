@@ -35,6 +35,137 @@ test_helper_detection() {
     [[ "$helper" =~ ^(paru|none)$ ]] || exit 1
 }
 
+# Write a paru stub into $1. It serves -Qua from $1/pending, or from
+# $1/pending.after once a bulk -Sua has run, exiting 1 on an empty list as paru
+# does; records every call in $1/calls; fails -Sua when $1/bulk_fails exists;
+# and records single-package rebuilds in $1/rebuilt.
+write_paru_stub() {
+    local state="$1"
+    cat > "$state/paru" <<'STUB'
+#!/usr/bin/env bash
+state="$(dirname "$0")"
+echo "$*" >> "$state/calls"
+case "$1" in
+    -Qua)
+        list="$state/pending"
+        [[ -f "$state/bulk_done" ]] && list="$state/pending.after"
+        [[ -s "$list" ]] || exit 1
+        cat "$list"
+        exit 0 ;;
+    -Sua)
+        touch "$state/bulk_done"
+        [[ -f "$state/bulk_fails" ]] && exit 1
+        exit 0 ;;
+    -S)
+        echo "${@: -1}" >> "$state/rebuilt"
+        exit 0 ;;
+esac
+exit 99
+STUB
+    chmod +x "$state/paru"
+}
+
+reset_aur_tracking() {
+    AUR_PACKAGES=()
+    AUR_HELD=()
+    UPDATES_AUR=0
+    UPDATES_AUR_FAILED=0
+    AUR_SKIP_PACKAGES=""
+}
+
+# Test 4: pending listing tells "nothing pending" apart from "could not ask"
+#
+# paru exits 1 both when nothing is pending and when it fails; only the error
+# it prints tells the two apart, and a failure must not read as a clean run.
+test_paru_list_pending() {
+    local stub_dir stub out rc
+    stub_dir=$(mktemp -d)
+    trap 'rm -rf "$stub_dir"' RETURN
+    stub="$stub_dir/paru"
+
+    printf '#!/usr/bin/env bash\necho "ul-a 1-1 -> 2-1"\n' > "$stub"
+    chmod +x "$stub"
+    [[ "$(aur_list_pending "$stub")" == "ul-a 1-1 -> 2-1" ]] || exit 1
+
+    printf '#!/usr/bin/env bash\nexit 1\n' > "$stub"
+    rc=0
+    out=$(aur_list_pending "$stub") || rc=$?
+    [[ $rc -eq 0 && -z "$out" ]] || exit 1
+
+    printf '#!/usr/bin/env bash\necho "error: failed to fetch AUR data" >&2\nexit 1\n' > "$stub"
+    rc=0
+    out=$(aur_list_pending "$stub") || rc=$?
+    [[ $rc -ne 0 && -z "$out" ]] || exit 1
+}
+
+# Test 5: after a failed bulk upgrade, only still-pending packages are retried
+#
+# paru keeps building after one package fails, so part of the original list is
+# already installed by then. Rebuilding those costs minutes each and misreports
+# them as fresh work.
+#
+# The escalation's makepkg path is stubbed out: it clones from the AUR and
+# installs what it builds, which a test must never do. Package names are
+# prefixed so a leak could not name a real package either.
+test_paru_retry_scope() {
+    local state
+    state=$(mktemp -d)
+    trap 'rm -rf "$state"' RETURN
+
+    write_paru_stub "$state"
+    printf '%s\n' "ul-test-a 1-1 -> 2-1" "ul-test-b 1-1 -> 2-1" "ul-test-c 1-1 -> 2-1" > "$state/pending"
+    printf '%s\n' "ul-test-c 1-1 -> 2-1" > "$state/pending.after"
+    touch "$state/bulk_fails"
+
+    aur_makepkg_build() { echo "makepkg must not run in tests" >&2; return 1; }
+    export XDG_CACHE_HOME="$state/cache"
+    export LOG_DIR="$state/logs"
+    reset_aur_tracking
+
+    update_aur_paru "$state/paru" >/dev/null 2>&1 || true
+
+    # Only the package the bulk pass never got to may be rebuilt, and the
+    # rebuild skips check() like the old helper path did
+    [[ "$(cat "$state/rebuilt" 2>/dev/null)" == "ul-test-c" ]] || exit 1
+    grep -qx -- "-S --noconfirm --skipreview --nocheck ul-test-c" "$state/calls" || exit 1
+    [[ $UPDATES_AUR -eq 2 ]] || exit 1
+}
+
+# Test 6: held and skipped packages reach paru only through --ignore
+#
+# A package skipped by the user, one that already failed at this version, and
+# one pacman.conf pins must neither be built in bulk nor rebuilt one by one;
+# the remembered failure is reported with its reason for the summary.
+test_paru_holds_and_ignore() {
+    local state
+    state=$(mktemp -d)
+    trap 'rm -rf "$state"' RETURN
+
+    write_paru_stub "$state"
+    printf '%s\n' "ul-skip 1-1 -> 2-1" "ul-held 1-1 -> 2-1" "ul-ok 1-1 -> 2-1" \
+        "ul-pin 1-1 -> 2-1 [ignored]" > "$state/pending"
+    printf '%s\n' "ul-skip 1-1 -> 2-1" "ul-held 1-1 -> 2-1" "ul-pin 1-1 -> 2-1 [ignored]" \
+        > "$state/pending.after"
+    touch "$state/bulk_fails"
+
+    aur_makepkg_build() { echo "makepkg must not run in tests" >&2; return 1; }
+    export XDG_CACHE_HOME="$state/cache"
+    export LOG_DIR="$state/logs"
+    reset_aur_tracking
+    AUR_SKIP_PACKAGES="ul-skip"
+    aur_record_failure ul-held 2-1 "build failed"
+
+    update_aur_paru "$state/paru" >/dev/null 2>&1 || exit 1
+
+    grep -qx -- "-Sua --noconfirm --skipreview --color always --ignore=ul-skip,ul-held" \
+        "$state/calls" || exit 1
+    [[ ! -e "$state/rebuilt" ]] || exit 1
+    [[ $UPDATES_AUR -eq 1 && $UPDATES_AUR_FAILED -eq 0 ]] || exit 1
+    [[ ${#AUR_HELD[@]} -eq 1 && "${AUR_HELD[0]}" == "ul-held|build failed on "* ]] || exit 1
+
+    reset_aur_tracking
+}
+
 # Test 9: a package that already failed at this version is not attempted again
 #
 # The point of the record is to stop paying for a build that cannot succeed on
@@ -190,6 +321,9 @@ test_aur_error_tail_progress() {
 test_function_exists
 test_module_disable
 test_helper_detection
+test_paru_list_pending
+test_paru_retry_scope
+test_paru_holds_and_ignore
 test_aur_failure_memory
 test_aur_pkgbase
 test_aur_makepkg_repo_check

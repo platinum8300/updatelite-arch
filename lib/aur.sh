@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aur.sh - AUR helper module (matches original visual style)
+# aur.sh - AUR updates through paru (matches original visual style)
 #
 # Copyright (C) 2026 platinum8300
 #
@@ -25,11 +25,63 @@ aur_should_skip() {
     return 1
 }
 
+# Report whether $1 is one of the remaining arguments.
+aur_in_list() {
+    local want="$1" item
+    shift
+    for item in "$@"; do
+        [[ "$item" == "$want" ]] && return 0
+    done
+    return 1
+}
+
+# A pending line paru marks with a trailing bracketed tag ("[ignored]", or its
+# translation) is a package pacman.conf holds back. paru reports it and leaves
+# it alone, so updateLITE does too.
+aur_entry_is_pinned() {
+    [[ "$1" =~ \ \[[^]]*\]$ ]]
+}
+
+# Print the reason a pending package must not be attempted in this run, or
+# return non-zero when it may be built.
+aur_held_reason() {
+    local pkg="$1" target="$2"
+
+    # A package that already failed at this exact version, on this exact
+    # toolchain, will fail the same way again. Saying so in one line beats
+    # spending several minutes rediscovering it on every run.
+    aur_failure_reason "$pkg" "$target"
+}
+
+# List pending AUR updates as "name old -> new" lines, one per package.
+#
+# paru exits 1 when there is nothing to report, just as it does when it fails,
+# so the exit code alone cannot tell the two apart: a failure is a non-zero
+# exit that also printed an error. Returns non-zero only then, so callers can
+# tell "nothing pending" apart from "could not ask" instead of reporting a
+# clean run. Shared by the update and the dry run.
+aur_list_pending() {
+    local helper="$1" out="" err rc=0
+
+    err=$(mktemp)
+    out=$("$helper" -Qua 2>"$err") || rc=$?
+
+    if [[ $rc -ne 0 ]] && grep -qi 'error' "$err"; then
+        rm -f "$err"
+        return 1
+    fi
+    rm -f "$err"
+
+    if [[ -n "$out" ]]; then
+        printf '%s\n' "$out"
+    fi
+}
+
 # Update AUR packages
 #
 # Orchestrator: checks that paru is there, prints the shared section chrome and
 # hands over to the paru backend, which populates the shared tracking globals
-# (AUR_PACKAGES, UPDATES_AUR, UPDATES_AUR_FAILED) the summary renders.
+# (AUR_PACKAGES, AUR_HELD, UPDATES_AUR, UPDATES_AUR_FAILED) the summary renders.
 update_aur() {
     if [[ "$ENABLE_AUR" != "true" ]]; then
         return 0
@@ -62,92 +114,159 @@ update_aur() {
 }
 
 # AUR backend for paru
+#
+#   1. list what is pending and decide, per package, whether it is attempted
+#   2. one bulk "paru -Sua", the fast path when nothing is wrong, with every
+#      package held back passed through --ignore
+#   3. whatever the bulk pass left pending goes through the escalation in
+#      aurbuild.sh one package at a time, and what still fails is remembered
+#   4. the result is scored by comparing what is pending before and after
+#
+# The helper is a parameter so the tests can drive a stub.
 update_aur_paru() {
     local helper="$1"
 
-    # Check for pending AUR packages (|| true to prevent exit on no updates)
-    local aur_pending
-    aur_pending=$("$helper" -Qua 2>/dev/null || true)
+    local pending list_rc=0
+    pending=$(aur_list_pending "$helper") || list_rc=$?
 
-    if [[ -z "$aur_pending" ]]; then
+    if [[ $list_rc -ne 0 ]]; then
+        echo -e "${YELLOW}  ! Could not read pending AUR updates from ${helper}${RESET}"
+        echo -e "${DIM}    Run '${helper} -Qua' to see why${RESET}"
+        return 1
+    fi
+
+    if [[ -z "$pending" ]]; then
         echo -e "${GREEN}  ✓ All AUR packages are up to date${RESET}"
         return 0
     fi
 
     echo -e "${CYAN}  Packages available for update:${RESET}"
-    local pending_list=() skipped=() pkg
-    while IFS= read -r line; do
-        pkg="${line%% *}"
-        if aur_should_skip "$pkg"; then
-            echo -e "    ${DIM}· $line (skipped)${RESET}"
-            skipped+=("$pkg")
-        else
-            echo "    • $line"
-            pending_list+=("$line")
+    local pending_list=() ignored=() held=0 entry pkg target reason
+    while IFS= read -r entry; do
+        if [[ -z "$entry" ]]; then
+            continue
         fi
-    done <<< "$aur_pending"
+
+        if aur_entry_is_pinned "$entry"; then
+            echo -e "    ${DIM}· ${entry}${RESET}"
+            continue
+        fi
+
+        pkg="${entry%% *}"
+        target="${entry##* }"
+
+        if aur_should_skip "$pkg"; then
+            echo -e "    ${DIM}· $entry (in AUR_SKIP_PACKAGES)${RESET}"
+            ignored+=("$pkg")
+            continue
+        fi
+
+        if reason=$(aur_held_reason "$pkg" "$target"); then
+            echo -e "    ${DIM}· $entry (${reason})${RESET}"
+            ignored+=("$pkg")
+            AUR_HELD+=("${pkg}|${reason}")
+            held=$(( held + 1 ))
+            continue
+        fi
+
+        echo "    • $entry"
+        pending_list+=("$entry")
+    done <<< "$pending"
+
+    if [[ $held -gt 0 ]]; then
+        echo -e "${DIM}    ${held} held back after an earlier failure; a new version or"
+        echo -e "    toolchain retries them automatically${RESET}"
+    fi
     echo ""
 
     if [[ ${#pending_list[@]} -eq 0 ]]; then
-        echo -e "${DIM}  · All pending packages are listed in AUR_SKIP_PACKAGES${RESET}"
+        echo -e "${DIM}  · Nothing left to attempt${RESET}"
         return 0
     fi
 
-    local ignore_flag=""
-    if [[ ${#skipped[@]} -gt 0 ]]; then
-        ignore_flag="--ignore=$(IFS=,; echo "${skipped[*]}")"
+    local pending_names=()
+    for entry in "${pending_list[@]}"; do
+        pending_names+=("${entry%% *}")
+    done
+
+    # Attempt 1: one bulk upgrade. -Sua and not -Syu: the pacman phase has just
+    # synced and upgraded the repositories, so only the AUR is left.
+    local ignore_flag=()
+    if [[ ${#ignored[@]} -gt 0 ]]; then
+        ignore_flag=("--ignore=$(IFS=,; echo "${ignored[*]}")")
     fi
 
-    # Remove partial downloads from paru clone cache before attempting update
-    find ~/.cache/paru/clone/ -name "*.part" -type f -delete 2>/dev/null || true
+    local bulk_rc=0
+    "$helper" -Sua --noconfirm --skipreview --color always "${ignore_flag[@]}" || bulk_rc=$?
 
-    # Attempt 1: bulk update
-    local paru_exit=0
-    "$helper" -Syu --noconfirm --color always $ignore_flag || paru_exit=$?
+    # Attempt 2: everything still pending gets the full escalation, one package
+    # at a time. Re-query rather than reusing the original list, so packages the
+    # bulk pass already installed are not rebuilt. Only packages that were
+    # classified above are eligible: anything that showed up since was never
+    # checked, and anything held back stays held back.
+    if [[ $bulk_rc -ne 0 ]]; then
+        local still remaining=() targets=() retry_rc=0 index
+        still=$(aur_list_pending "$helper") || retry_rc=$?
 
-    # Attempt 2: retry without tests if failed
-    if [[ $paru_exit -ne 0 ]]; then
-        echo -e "${YELLOW}  ! Retrying without test verification...${RESET}"
-        paru_exit=0
-        "$helper" -Syu --noconfirm --skipreview --color always $ignore_flag || paru_exit=$?
+        if [[ $retry_rc -eq 0 ]]; then
+            while IFS= read -r entry; do
+                if [[ -z "$entry" ]] || aur_entry_is_pinned "$entry"; then
+                    continue
+                fi
+                pkg="${entry%% *}"
+                if aur_in_list "$pkg" "${pending_names[@]}"; then
+                    remaining+=("$pkg")
+                    targets+=("${entry##* }")
+                fi
+            done <<< "$still"
+        fi
 
-        # Attempt 3: update individually if still failing
-        if [[ $paru_exit -ne 0 ]]; then
-            local remaining_pkgs
-            remaining_pkgs=$("$helper" -Qua 2>/dev/null | cut -d' ' -f1 || true)
-            if [[ -n "$remaining_pkgs" && ${#skipped[@]} -gt 0 ]]; then
-                remaining_pkgs=$(grep -vxF -f <(printf '%s\n' "${skipped[@]}") <<< "$remaining_pkgs" || true)
-            fi
-
-            if [[ -n "$remaining_pkgs" ]]; then
-                local count
-                count=$(echo "$remaining_pkgs" | wc -l)
-                echo -e "${CYAN}  Updating ${count} packages individually...${RESET}"
-
-                while IFS= read -r pkg; do
-                    if "$helper" -S --noconfirm --skipreview "$pkg" &>/dev/null; then
-                        echo -e "${GREEN}    ✓ ${pkg}${RESET}"
-                    else
-                        echo -e "${YELLOW}    ✗ ${pkg}${RESET}"
-                    fi
-                done <<< "$remaining_pkgs"
-            fi
+        if [[ ${#remaining[@]} -gt 0 ]]; then
+            echo ""
+            echo -e "${CYAN}  Building ${#remaining[@]} package(s) individually...${RESET}"
+            for index in "${!remaining[@]}"; do
+                pkg="${remaining[$index]}"
+                echo -e "${CYAN}  -> [$(( index + 1 ))/${#remaining[@]}] ${pkg}${RESET}"
+                if aur_upgrade_one "$helper" "$pkg"; then
+                    echo -e "${GREEN}     ${AUR_MARK_OK} ${pkg}${RESET}"
+                else
+                    echo -e "${YELLOW}     ${AUR_MARK_FAIL} ${pkg} (${AUR_LAST_REASON})${RESET}"
+                    aur_record_failure "$pkg" "${targets[$index]}" "$AUR_LAST_REASON"
+                fi
+            done
         fi
     fi
 
-    # Determine results by comparing before/after state
-    local still_pending_pkgs
-    still_pending_pkgs=$("$helper" -Qua 2>/dev/null | awk '{print $1}' || true)
+    # Determine results by comparing before/after state. If paru cannot be
+    # queried now, none of the upgrades can be confirmed, so count them failed
+    # rather than silently crediting them as successful.
+    local still_pending
+    list_rc=0
+    still_pending=$(aur_list_pending "$helper") || list_rc=$?
 
+    if [[ $list_rc -ne 0 ]]; then
+        echo -e "${YELLOW}  ! Could not verify which packages were upgraded${RESET}"
+        UPDATES_AUR_FAILED=$(( UPDATES_AUR_FAILED + ${#pending_list[@]} ))
+        return 1
+    fi
+
+    still_pending=$(awk '{print $1}' <<< "$still_pending")
+
+    local failed=0
     for entry in "${pending_list[@]}"; do
-        local pkg="${entry%% *}"
-        if [[ -z "$still_pending_pkgs" ]] || ! grep -qx "$pkg" <<< "$still_pending_pkgs"; then
+        pkg="${entry%% *}"
+        if [[ -z "$still_pending" ]] || ! grep -qxF "$pkg" <<< "$still_pending"; then
             AUR_PACKAGES+=("$entry")
             ((UPDATES_AUR++)) || true
         else
             ((UPDATES_AUR_FAILED++)) || true
+            failed=$(( failed + 1 ))
         fi
     done
+
+    if [[ $failed -gt 0 ]]; then
+        return 1
+    fi
 }
 
 # Rebuild and reinstall one package with paru, for the escalation in

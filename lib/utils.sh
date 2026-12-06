@@ -39,6 +39,9 @@ declare -ga PACMAN_PACKAGES=()
 declare -ga AUR_PACKAGES=()
 declare -ga FLATPAK_PACKAGES=()
 
+# AUR packages not attempted in this run, as "name|reason"
+declare -ga AUR_HELD=()
+
 # Initialize tracking
 init_tracking() {
     UPDATES_PACMAN=0
@@ -55,6 +58,7 @@ init_tracking() {
     PACMAN_PACKAGES=()
     AUR_PACKAGES=()
     FLATPAK_PACKAGES=()
+    AUR_HELD=()
     PACMAN_OUTPUT_LOG=$(mktemp /tmp/updatelite-pacman.XXXXXX)
 
     # Save initial pacman log line count
