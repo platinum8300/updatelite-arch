@@ -20,8 +20,16 @@
 system_cleanup() {
     show_section "SYSTEM CLEANUP" "${YELLOW}" "🧹"
 
-    cleanup_orphans
-    cleanup_cache
+    # After a failed upgrade, "pacman -Sc" would delete the packages that were
+    # just downloaded for it (it keeps the installed versions only), and what is
+    # an orphan may change once the upgrade goes through
+    if [[ "$PACMAN_FAILED" == "true" ]]; then
+        echo -e "${YELLOW}  ! Orphan packages and package cache skipped: the system upgrade failed${RESET}"
+        echo ""
+    else
+        cleanup_orphans
+        cleanup_cache
+    fi
     cleanup_journal
     cleanup_user_caches
 

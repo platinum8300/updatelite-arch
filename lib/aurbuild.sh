@@ -75,13 +75,16 @@ aur_log_root() {
 # package version or a new toolchain clears the record by itself and the package
 # is tried again with no user action.
 #
-# A -git package is the exception: paru reports its pending version as
-# "latest-commit" whatever the upstream commit is, so its record would never be
-# outdated by a version. It is tried again after AUR_DEVEL_RETRY_DAYS instead,
-# by when upstream has usually moved on.
+# Every record also expires after AUR_RETRY_DAYS. paru reports a -git package's
+# pending version as "latest-commit" whatever the upstream commit is, so that
+# record would never be outdated by a version, and a build can also be fixed by
+# something else entirely, such as a dependency updated in the repositories.
+#
+# A build that failed for lack of network is not recorded at all: that says
+# nothing about the package (aur_log_has_network_error).
 # ---------------------------------------------------------------------------
 
-AUR_DEVEL_RETRY_DAYS=7
+AUR_RETRY_DAYS=7
 
 aur_failure_file() {
     printf '%s\n' "$(aur_state_dir)/aur-failures"
@@ -106,9 +109,9 @@ aur_failure_reason() {
 
     toolchain="$(aur_toolchain_id)"
     # Dates are ISO, so they compare as strings
-    cutoff=$(date -d "-${AUR_DEVEL_RETRY_DAYS} days" +%Y-%m-%d)
+    cutoff=$(date -d "-${AUR_RETRY_DAYS} days" +%Y-%m-%d)
     awk -F'\t' -v p="$pkg" -v v="$version" -v t="$toolchain" -v c="$cutoff" \
-        '$1 == p && $2 == v && $3 == t && (v != "latest-commit" || $5 > c) {
+        '$1 == p && $2 == v && $3 == t && $5 > c {
              print $4 " on " $5; found = 1
          }
          END { exit !found }' "$file"
@@ -355,6 +358,17 @@ aur_makepkg_build_with_compiler() {
 }
 
 # ---------------------------------------------------------------------------
+# Network failures
+# ---------------------------------------------------------------------------
+
+# Whether the build failed because something could not be reached. A server that
+# answers with an error (a 404 for a source that is gone) is not one of these:
+# that is the package's own problem.
+aur_log_has_network_error() {
+    grep -qiE 'could not resolve (host|proxy)|temporary failure in name resolution|name or service not known|dns error|network is unreachable|no route to host|failed to connect to|connection (timed out|refused|reset)|operation timed out|curl: \((5|6|7|28|35|52|56)\)' "$1" 2>/dev/null
+}
+
+# ---------------------------------------------------------------------------
 # Files that block an install
 # ---------------------------------------------------------------------------
 
@@ -410,7 +424,8 @@ aur_report_file_conflicts() {
 #
 # Sets AUR_LAST_REASON to a short description when every path failed, so the
 # caller can record it. Returns 2 instead of 1 when the PKGBUILD review stopped
-# the build: that package is held back, not unbuildable.
+# the build: that package is held back, not unbuildable. Returns 3 when the
+# network failed: the package is worth trying again on the very next run.
 AUR_LAST_REASON=""
 aur_upgrade_one() {
     local helper="$1" pkg="$2"
@@ -456,6 +471,11 @@ aur_upgrade_one() {
     if aur_log_has_file_conflict "$log"; then
         aur_report_file_conflicts "$log" || true
         AUR_LAST_REASON="file conflict"
+    fi
+
+    if [[ -z "$AUR_LAST_REASON" ]] && aur_log_has_network_error "$log"; then
+        AUR_LAST_REASON="network error"
+        return 3
     fi
 
     if [[ -z "$AUR_LAST_REASON" ]]; then

@@ -171,7 +171,7 @@ aur_classify_pending() {
 
     if [[ $memory_held -gt 0 ]]; then
         echo -e "${DIM}    ${memory_held} held back after an earlier failure; a new version or toolchain"
-        echo -e "    retries them automatically (-git packages after ${AUR_DEVEL_RETRY_DAYS} days),"
+        echo -e "    retries them automatically, and so do ${AUR_RETRY_DAYS} days;"
         echo -e "    --retry-failed forces it now${RESET}"
     fi
 }
@@ -221,6 +221,14 @@ update_aur() {
 
     show_section "AUR - Arch User Repository ($helper)" "${MAGENTA}" "📦"
 
+    # The databases are synced but the system was not upgraded: building now
+    # would install dependencies from the new state, a partial upgrade
+    if [[ "$PACMAN_FAILED" == "true" ]]; then
+        echo -e "${YELLOW}  ! AUR updates skipped: the system upgrade failed${RESET}"
+        end_section
+        return 0
+    fi
+
     aur_prune_logs
     aur_scan_status_line
     echo -e "${MAGENTA}  → Checking and updating AUR packages...${RESET}"
@@ -232,6 +240,7 @@ update_aur() {
     echo ""
     if [[ $backend_rc -ne 0 ]]; then
         echo -e "${YELLOW}  ! AUR process completed with errors${RESET}"
+        RUN_PROBLEMS+=("AUR")
     else
         echo -e "${GREEN}  ✓ AUR process completed${RESET}"
     fi
@@ -369,6 +378,10 @@ aur_paru_upgrade() {
                         echo -e "${YELLOW}     ${AUR_MARK_FAIL} ${pkg} (${AUR_LAST_REASON})${RESET}"
                         AUR_HELD+=("${pkg}|${AUR_LAST_REASON}")
                         gate_held+=("$pkg")
+                        ;;
+                    3)
+                        # Says nothing about the package: not remembered
+                        echo -e "${YELLOW}     ${AUR_MARK_FAIL} ${pkg} (${AUR_LAST_REASON}, retried on the next run)${RESET}"
                         ;;
                     *)
                         echo -e "${YELLOW}     ${AUR_MARK_FAIL} ${pkg} (${AUR_LAST_REASON})${RESET}"

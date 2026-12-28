@@ -42,6 +42,13 @@ declare -ga FLATPAK_PACKAGES=()
 # AUR packages not attempted in this run, as "name|reason"
 declare -ga AUR_HELD=()
 
+# Whether the system upgrade failed, and why. What depends on it is skipped.
+declare -g PACMAN_FAILED=false
+declare -g PACMAN_FAILURE=""
+
+# Steps that failed in this run. Anything here makes the run end with an error.
+declare -ga RUN_PROBLEMS=()
+
 # Initialize tracking
 init_tracking() {
     UPDATES_PACMAN=0
@@ -59,6 +66,9 @@ init_tracking() {
     AUR_PACKAGES=()
     FLATPAK_PACKAGES=()
     AUR_HELD=()
+    PACMAN_FAILED=false
+    PACMAN_FAILURE=""
+    RUN_PROBLEMS=()
     PACMAN_OUTPUT_LOG=$(mktemp /tmp/updatelite-pacman.XXXXXX)
 
     # Save initial pacman log line count
@@ -162,6 +172,12 @@ show_section() {
 # End section (just adds spacing)
 end_section() {
     echo ""
+}
+
+# The exit status of the whole run: non-zero when any step failed, so a timer
+# or a script can tell.
+run_exit_status() {
+    [[ ${#RUN_PROBLEMS[@]} -eq 0 ]]
 }
 
 # Get elapsed time

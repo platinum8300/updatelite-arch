@@ -102,6 +102,20 @@ show_summary() {
     local has_updates=false
 
     # ─────────────────────────────────────────────────────────────
+    # A failed upgrade comes first: nothing below makes up for it
+    # ─────────────────────────────────────────────────────────────
+    if [[ "$PACMAN_FAILED" == "true" ]]; then
+        has_updates=true
+        echo -e "  ${DIM}┌─────────────────────────────────────────────────────${RESET}"
+        echo -e "  ${DIM}│${RESET}  ${RED}✗${RESET} ${BOLD}System packages were NOT upgraded${RESET}"
+        if [[ -n "$PACMAN_FAILURE" ]]; then
+            echo -e "  ${DIM}│${RESET}    ${PACMAN_FAILURE}"
+        fi
+        echo -e "  ${DIM}└─────────────────────────────────────────────────────${RESET}"
+        echo ""
+    fi
+
+    # ─────────────────────────────────────────────────────────────
     # PACMAN - System packages
     # ─────────────────────────────────────────────────────────────
     if [[ ${#PACMAN_PACKAGES[@]} -gt 0 ]]; then
@@ -225,7 +239,13 @@ show_footer() {
 
     echo -e "${DIM}───────────────────────────────────────────────────────────${RESET}"
     echo ""
-    echo -e "  ${BOLD}${GREEN}✓ COMPLETED${RESET}${phrase:+  ${phrase}}"
+    if [[ ${#RUN_PROBLEMS[@]} -eq 0 ]]; then
+        echo -e "  ${BOLD}${GREEN}✓ COMPLETED${RESET}${phrase:+  ${phrase}}"
+    else
+        local problems
+        printf -v problems '%s, ' "${RUN_PROBLEMS[@]}"
+        echo -e "  ${BOLD}${RED}✗ COMPLETED WITH ERRORS${RESET}  ${problems%, }"
+    fi
     echo ""
     echo -e "${DIM}───────────────────────────────────────────────────────────${RESET}"
     echo ""

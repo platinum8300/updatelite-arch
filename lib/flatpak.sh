@@ -37,10 +37,11 @@ update_flatpak() {
     flatpak_pending=$(flatpak remote-ls --updates --columns=name,application,version,branch 2>/dev/null || true)
 
     if [[ -n "$flatpak_pending" ]]; then
+        local line pending_apps=()
         echo -e "${CYAN}  Applications with updates available:${RESET}"
         while IFS= read -r line; do
             echo "    • $line"
-            FLATPAK_PACKAGES+=("$line")
+            pending_apps+=("$line")
         done <<< "$flatpak_pending"
         echo ""
 
@@ -48,9 +49,13 @@ update_flatpak() {
         local flatpak_exit=0
         flatpak update -y || flatpak_exit=$?
 
-        # Count flatpak updates
-        if [[ $flatpak_exit -eq 0 && ${#FLATPAK_PACKAGES[@]} -gt 0 ]]; then
+        # The summary lists what is in FLATPAK_PACKAGES as updated, so nothing
+        # goes in until it is
+        if [[ $flatpak_exit -eq 0 ]]; then
+            FLATPAK_PACKAGES=("${pending_apps[@]}")
             UPDATES_FLATPAK=${#FLATPAK_PACKAGES[@]}
+        else
+            RUN_PROBLEMS+=("flatpak")
         fi
 
         echo ""

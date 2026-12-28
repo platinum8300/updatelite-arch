@@ -78,9 +78,8 @@ AUR section says so.
 
 A package that cannot be built is remembered for that exact version and
 compiler, and reported in one line on later runs instead of being rebuilt every
-time. A new version or a new GCC retries it by itself. A `-git` package has no
-version to change (paru reports it as `latest-commit`), so it is retried after
-7 days. To try again right away:
+time. A new version or a new GCC retries it by itself, and so do 7 days. A build
+that failed for lack of network is not remembered. To try again right away:
 
 ```bash
 updatelite --retry-failed

@@ -15,8 +15,8 @@ A modular, user-friendly script that handles system updates, cleanup, and mainte
 - **AUR that keeps going**: a package the helper cannot build is retried with
   `makepkg`, and once more on an older GCC if the compiler crashed. Whatever
   still cannot be built is remembered, so it is reported in one line instead of
-  being rebuilt on every run, and retried by itself on a new version or compiler
-  (a `-git` package after a week)
+  being rebuilt on every run, and retried by itself on a new version or compiler,
+  or after a week
 - **Reviewed AUR updates**: every AUR update's PKGBUILD goes through
   `cachyos-pi-scan`, the checker of the CachyOS Package Installer, before it is
   built. A package with a dangerous pattern is held back and reported; warnings

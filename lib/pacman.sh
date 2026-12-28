@@ -397,10 +397,14 @@ update_pacman() {
         echo -e "${GREEN}  ✓ Pacman update completed${RESET}"
     else
         echo -e "${RED}  ✗ Pacman error. Continuing...${RESET}"
+        PACMAN_FAILED=true
+        RUN_PROBLEMS+=("pacman")
         local hint_line
         while IFS= read -r hint_line; do
             if [[ -n "$hint_line" ]]; then
                 echo -e "${YELLOW}    ${hint_line}${RESET}"
+                # The first line is the reason, kept for the summary
+                PACMAN_FAILURE="${PACMAN_FAILURE:-$hint_line}"
             fi
         done < <(pacman_failure_hint || \
             echo "Suggestion: run 'sudo pacman -Syu' manually to see the full error")

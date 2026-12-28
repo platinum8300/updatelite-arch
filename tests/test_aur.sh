@@ -887,11 +887,13 @@ test_scan_warnings_seen() {
     source "$PROJECT_DIR/lib/aurscan.sh"
 }
 
-# Test 20: a failed -git build is retried after a week
+# Test 20: any failed build is retried after a week
 #
 # paru reports a devel package's pending version as "latest-commit" whatever
-# the commit, so that record can never be outdated by a new version.
-test_failure_memory_devel() {
+# the commit, so that record can never be outdated by a new version. The others
+# can fail for a reason that goes away without one, such as a dependency fixed
+# in the repositories.
+test_failure_memory_expires() {
     local state file
     state=$(mktemp -d)
     trap 'rm -rf "$state"' RETURN
@@ -901,12 +903,13 @@ test_failure_memory_devel() {
     aur_record_failure ul-thing-git latest-commit "build failed"
     aur_record_failure ul-thing 2.0-1 "build failed"
     aur_failure_reason ul-thing-git latest-commit >/dev/null || exit 1
+    aur_failure_reason ul-thing 2.0-1 >/dev/null || exit 1
 
     # Recorded eight days ago
     sed -i "s/\t$(date +%Y-%m-%d)$/\t$(date -d '-8 days' +%Y-%m-%d)/" "$file"
     aur_failure_reason ul-thing-git latest-commit >/dev/null && exit 1
-    # A versioned record does not age out: only a new version retries it
-    aur_failure_reason ul-thing 2.0-1 >/dev/null || exit 1
+    aur_failure_reason ul-thing 2.0-1 >/dev/null && exit 1
+    return 0
 }
 
 # Test 21: build output is read untranslated, the rest of the locale is kept
@@ -974,7 +977,7 @@ test_scan_gate_split
 test_gate_check
 test_upgrade_one_gate_held
 test_scan_warnings_seen
-test_failure_memory_devel
+test_failure_memory_expires
 test_untranslated
 test_prune_logs
 

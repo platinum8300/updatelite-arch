@@ -61,6 +61,16 @@ update_firmware() {
         return 0
     fi
 
+    # Any other non-zero status is an error (the daemon is not running, say),
+    # not a list of updates
+    if [[ $check_exit -ne 0 ]]; then
+        echo -e "${YELLOW}  ! Could not check for firmware updates${RESET}"
+        echo -e "${DIM}    Run 'fwupdmgr get-updates' to see why${RESET}"
+        RUN_PROBLEMS+=("firmware")
+        end_section
+        return 0
+    fi
+
     # Show available updates
     echo -e "${CYAN}  Available firmware updates:${RESET}"
     echo "$updates" | grep -E "^[A-Za-z]|Version|Versión" | head -20 | while IFS= read -r line; do
@@ -84,8 +94,8 @@ update_firmware() {
         # Exit code 2 = nothing to do
         echo -e "${GREEN}  ✓ No firmware updates needed${RESET}"
     else
-        echo -e "${YELLOW}  ! Firmware update finished (may require reboot)${RESET}"
-        UPDATES_FIRMWARE=1
+        echo -e "${YELLOW}  ! Firmware update failed${RESET}"
+        RUN_PROBLEMS+=("firmware")
     fi
 
     end_section

@@ -234,6 +234,8 @@ main() {
 
     # Footer
     show_footer
+
+    run_exit_status || exit 1
 }
 
 # Run main
