@@ -1,90 +1,41 @@
-# Contributing to updateLITE Arch Edition
+# Contributing
 
-Thank you for your interest in contributing to updateLITE Arch Edition.
+Bugs and ideas are welcome as issues. For a bug, add what `updatelite --version` says and the log of
+the run, which is in `~/.local/state/updatelite/logs/`. Look through it first: it has the names of
+your packages and folders.
 
-## Code of Conduct
-
-Be respectful and constructive. We're all here to make a useful tool.
-
-## How to Contribute
-
-### Reporting Bugs
-
-1. Check if the issue already exists
-2. Include your system info: `updatelite --version`
-3. Describe steps to reproduce
-4. Include relevant error messages
-
-### Suggesting Features
-
-1. Check existing issues for similar requests
-2. Describe the use case clearly
-3. Explain why it would benefit users
-
-### Pull Requests
-
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feat/my-feature`
-3. Make your changes
-4. Test on Arch Linux
-5. Run shellcheck: `shellcheck updatelite lib/*.sh`
-6. Commit with a clear message
-7. Push and create a PR
-
-## Commit Messages
-
-Use conventional commit format:
+## The code
 
 ```
-feat: add new feature
-fix: resolve bug in X
-docs: update README
-refactor: improve code structure
-test: add test for X
+src/main.rs      options, and which mode to run in
+src/config.rs    config.toml, and the old file
+src/i18n.rs      t!("English", "Español")
+src/sys.rs       paths and commands: nothing else reads the environment
+src/engine/      what is done to the system. It tells it through events and draws nothing
+src/tui/         the interface: theme, light, pieces, state (app.rs) and one file per view
+src/plain.rs     the same events, as text
 ```
 
-## Coding Standards
+A few rules that are easy to miss:
 
-### Shell Scripts
+- pacman and paru are run as programs, in a terminal of their own and in English. libalpm is never
+  linked: a new version of pacman must not break the thing that installs it.
+- pacman is never killed, whatever happens to the interface.
+- Every text the user reads goes in `t!`, in both languages.
+- Colours come from `theme.rs`, by value. The background is the terminal's own.
 
-- Use Bash 4.0+ features only
-- Always quote variables: `"$var"` not `$var`
-- Use `[[ ]]` for tests, not `[ ]`
-- Prefer `$(command)` over backticks
-- Add comments for non-obvious logic
-- Run shellcheck before committing
-
-### File Structure
-
-- Core utilities go in `lib/utils.sh`
-- Each module should be self-contained
-- New modules need documentation
-
-### Functions
+## Before a pull request
 
 ```bash
-# Good
-my_function() {
-    local var="$1"
-    # ...
-}
-
-# Bad
-function my_function {
-    var=$1
-    # ...
-}
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+shellcheck install.sh uninstall.sh
 ```
 
-## Testing
+The tests never touch your system. `tests/runs.rs` works in a folder with fake commands
+(`tests/common/bin`), and `tests/real_pacman.rs` runs the real pacman, as a fake root, on a system of
+its own. A fix comes with the test that fails without it.
 
-Before submitting:
-
-1. Test on a clean Arch Linux installation
-2. Test with `--dry-run` flag
-3. Verify all modules can be disabled
-4. Check that errors are handled gracefully
-
-## Questions
-
-Open an issue with the "question" label.
+`cargo run --example shots -- FOLDER 120 32 en` and `tools/shot.py FOLDER` turn the screens into
+pictures. The ones in the README come from there.

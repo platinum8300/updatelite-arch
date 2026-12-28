@@ -1,36 +1,44 @@
 <p align="center">
-  <img src="cover.png" alt="updateLITE Arch Edition" width="600">
+  <img src="cover.png" alt="updateLITE" width="600">
 </p>
 
-# updateLITE Arch Edition
+# updateLITE
 
-System maintenance tool for **Arch Linux**
+One command that updates and cleans **Arch Linux**, CachyOS and their relatives: repositories, AUR,
+Flatpak and firmware. It checks everything at once, shows what it is going to do, and does it.
 
-A modular, user-friendly script that handles system updates, cleanup, and maintenance in one command.
+<p align="center">
+  <img src="docs/screens/preview.png" alt="The preview, with its countdown" width="900">
+</p>
 
-## Features
+## What it does
 
-- **Unified Updates**: Pacman, AUR (through paru, the build engine of the
-  CachyOS Package Installer), Flatpak, and Docker
-- **AUR that keeps going**: a package the helper cannot build is retried with
-  `makepkg`, and once more on an older GCC if the compiler crashed. Whatever
-  still cannot be built is remembered, so it is reported in one line instead of
-  being rebuilt on every run, and retried by itself on a new version or compiler,
-  or after a week
-- **Reviewed AUR updates**: every AUR update's PKGBUILD goes through
-  `cachyos-pi-scan`, the checker of the CachyOS Package Installer, before it is
-  built. A package with a dangerous pattern is held back and reported; warnings
-  are shown and the build goes ahead. paru builds only the commit that was
-  reviewed: anything else, including an AUR dependency it pulls in, is reviewed
-  right before its build
-- **Smart Cleanup**: Orphan packages, cache, and journal management
-- **Service Monitoring**: Detect failed systemd services
-- **Reboot Detection**: Know when critical packages require a restart
-- **Modular Design**: Enable only what you need
-- **Multi-Shell Support**: Fish, Bash, and Zsh integration
-- **Arch Derivatives**: Works with CachyOS, EndeavourOS, and other Arch-based distros
+- **Preview first.** Every check runs at the same time. Then you see each package with its versions,
+  and five seconds later it starts by itself. Any key stops the countdown, and you can untick
+  whatever you want to leave out.
+- **pacman's questions, answered with judgement.** Routine ones are accepted. A real conflict, a new
+  signing key or a choice between providers opens a window. With nobody there, the answer is no, and
+  the summary says so.
+- **Failures stop what depends on them.** If pacman fails, the AUR, the orphans and the package cache
+  are left alone. The summary gives the reason and what to do about it.
+- **An AUR that is reviewed and keeps going.** Each PKGBUILD goes through `cachyos-pi-scan` before it
+  is built, and only the commit that was reviewed is built. What paru cannot build is tried with
+  makepkg, and with an older GCC when the compiler crashes.
+- **Cleanup.** Orphans, which you see before they go, old versions in pacman's cache, the journal,
+  and forgotten builds and thumbnails.
+- **What is left to do.** Whether a restart is needed and why, services that failed, and `.pacnew`
+  files, which you can compare and settle one by one.
+- **Arch news.** Anything published since your last upgrade stops the countdown until you read it.
+- **History.** Every run is kept, and `/` finds what pacman has ever done to a package.
+- **Snapshots.** With snap-pac, the summary has the numbers from before and after, and the way back.
 
-## Quick Install
+It speaks English or Spanish, whichever the system does.
+
+| | |
+|---|---|
+| ![While it runs](docs/screens/running.png) | ![A real conflict](docs/screens/question.png) |
+
+## Install
 
 ```bash
 git clone https://github.com/platinum8300/updatelite-arch.git
@@ -38,88 +46,61 @@ cd updatelite-arch
 ./install.sh
 ```
 
-## Usage
+It downloads the binary of the release and checks its SHA-256, which tells a broken download from a
+whole one. If there is no binary for this version, or with `./install.sh --build`, it is built here
+with cargo (`sudo pacman -S rust`). Everything goes to `~/.local`, completions for fish, bash and zsh
+included.
 
-```bash
-# Run full system maintenance
-updatelite
+Coming from the version in Bash, that one stays as `updatelite-bash` and your settings are copied to
+the new file.
 
-# Preview changes without applying
-updatelite --dry-run
+**Needed:** `sudo` and x86_64. **Worth having:**
 
-# Skip cleanup phase
-updatelite --no-cleanup
+| Package | For |
+|---|---|
+| `paru` | the AUR. `install.sh` installs it |
+| `pacman-contrib` | looking for updates without touching the system, the cache and `.pacnew` files. `install.sh` installs it |
+| `cachyos-packageinstaller` | reviewing the AUR: it brings `cachyos-pi-scan` |
+| `flatpak`, `fwupd`, `snap-pac` | their own parts, which do not show up without them |
 
-# Try again the AUR builds that failed on an earlier run
-updatelite --retry-failed
-
-# Show all options
-updatelite --help
-```
-
-## Configuration
-
-Configuration file location: `~/.config/updatelite/config`
-
-Create default config:
-```bash
-updatelite --create-config
-```
-
-### Key Options
-
-| Option | Default | Description |
-|--------|---------|-------------|
-| `ENABLE_PACMAN` | true | Update system packages |
-| `ENABLE_AUR` | true | Update AUR packages |
-| `ENABLE_FLATPAK` | true | Update Flatpak apps |
-| `ENABLE_DOCKER` | false | Update Docker images |
-| `ENABLE_AUR_SCAN` | true | Review AUR PKGBUILDs with cachyos-pi-scan before building |
-| `AUR_SCAN_TRUST` | (empty) | Packages reviewed but never held back |
-| `RATE_MIRRORS` | true | Rank mirrors with cachyos-rate-mirrors when the list is stale |
-| `RATE_MIRRORS_MAX_AGE_DAYS` | 10 | Mirrorlist age that counts as stale |
-| `CLEANUP_ORPHANS` | true | Remove orphan packages |
-| `CLEANUP_CACHE` | true | Clean package cache |
-| `JOURNAL_VACUUM_DAYS` | 7 | Keep journal for N days |
-
-See [config/updatelite.conf.example](config/updatelite.conf.example) for all options.
-
-## Requirements
-
-**Required:**
-- Arch Linux (or derivatives)
-- Bash 4.0+
-- sudo
-
-**Recommended:**
-- pacman-contrib (provides `checkupdates`, used by `--dry-run`)
-- paru (for AUR support; `install.sh` installs it, from the repositories on
-  CachyOS or by building `paru-bin` from the AUR on plain Arch)
-- cachyos-packageinstaller (provides `cachyos-pi-scan`, used to review AUR
-  updates before building them)
-
-## CLI Options
+## Use
 
 ```
-Usage: updatelite [OPTIONS]
-
-Options:
-  -n, --dry-run      Preview changes without applying
-  --no-cleanup       Skip system cleanup phase
-  --no-services      Skip service status check
-  --retry-failed     Retry AUR packages held back after a failed build
-  --create-config    Create default configuration file
-  -v, --version      Show version information
-  -h, --help         Show help message
+updatelite                 check, show, count down and update
+updatelite --dry-run       only look
+updatelite --now           no countdown
+updatelite --plain         plain text, without the interface
+updatelite --no-cleanup    do not remove orphans or clean caches
+updatelite --no-services   do not look for services that failed
+updatelite --retry-failed  try again the AUR packages that failed before
+updatelite --create-config write the settings file
 ```
 
-## Directory Structure
+| Key | |
+|---|---|
+| `Enter` | start |
+| `↑` `↓` `←` `→` | move, and change panel |
+| `Space` `a` `p` | tick a package, all of them, the whole phase |
+| `1` `2` `3` `4` | update, `.pacnew`, news, history |
+| `l` | the whole log |
+| `q` | quit. During an update, stop when the current phase ends |
+| `?` | help |
 
-```
-~/.local/bin/updatelite           # Main script
-~/.local/share/updatelite/lib/    # Library modules
-~/.config/updatelite/config       # Configuration
-```
+pacman is never cut short: not by `q`, not by Ctrl+C, and not by closing the terminal.
+
+Without a terminal, as in a pipe or a timer, it goes straight on and writes plain text. The exit code
+is 0 when all went well, 1 when something failed and 2 when it could not start.
+
+## Settings
+
+`~/.config/updatelite/config.toml`, where every setting is optional.
+[docs/CUSTOMIZATION.md](docs/CUSTOMIZATION.md) goes through them.
+
+| Where | What |
+|---|---|
+| `~/.config/updatelite/` | settings |
+| `~/.local/state/updatelite/` | history, and the log of each run for 30 days |
+| `~/.cache/updatelite/` | AUR repositories under review and the memory of failed builds |
 
 ## Uninstall
 
@@ -127,24 +108,10 @@ Options:
 ./uninstall.sh
 ```
 
-Or manually:
-```bash
-rm ~/.local/bin/updatelite
-rm -rf ~/.local/share/updatelite
-rm -rf ~/.config/updatelite  # Optional: keeps your config
-```
-
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-This project is licensed under the **GNU Affero General Public License v3.0** (AGPL-3.0).
-
-See [LICENSE](LICENSE) for the full text.
-
-## Acknowledgments
-
-- The Arch Linux community
-- Contributors and users who provide feedback
+[GNU Affero General Public License v3.0](LICENSE).

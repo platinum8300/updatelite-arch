@@ -1,9 +1,53 @@
-# Changelog - updateLITE Arch Edition
+# Changelog - updateLITE
 
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [3.0.0] - 2026-12-29
+
+Rewritten in Rust, with an interface of its own. It is a single binary, and the
+settings of the version in Bash are copied over.
+
+### Added
+- **An interface**: a preview where packages, orphans and whole phases can be
+  left out, a countdown that any key stops, progress by package while it runs,
+  and a summary that stays until `q`. `--plain`, or the lack of a terminal,
+  gives plain text.
+- **Spanish**, when the system speaks it.
+- **pacman's questions are answered one by one** instead of with `--noconfirm`,
+  which gave up the whole upgrade at the first conflict. Real conflicts, new
+  signing keys and choices between providers are asked in a window.
+- **`.pacnew` files** can be compared and settled: keep yours, use the new one
+  with a copy of yours, or edit both.
+- **Arch Linux news** published since the last upgrade stop the countdown.
+- **History** of every run, and a search through everything pacman has done.
+- **Snapshots** made by snap-pac are named in the summary, with the way back.
+- **sudo with a password**: it is asked for once, kept only in memory, and used
+  for the whole run.
+- **`--now`** starts without the countdown.
+- Only one updateLITE runs at a time, and it does not start while something else
+  is using pacman.
+- Failed services of the user's own session, and not only the system's.
+
+### Changed
+- **pacman's cache keeps two versions** of each installed package, and nothing of
+  the others, with `paccache`. `pacman -Sc` left no way to downgrade.
+- **Orphans are shown before they are removed**, and `keep_orphans` protects
+  them for good. The ones that appear during the update wait for the next run.
+- The databases are refreshed with `-Syu`. `-Syyu` is only used right after the
+  mirrors are ranked.
+- Stopping, with `q`, Ctrl+C or by closing the terminal, waits for the current
+  phase. pacman is never cut short.
+- The kernel in use is identified by its own modules, so the restart notice also
+  works outside CachyOS.
+- Settings live in `config.toml`. Logs moved to `~/.local/state/updatelite/`.
+- Exit codes: 1 when something failed, 2 when it could not start.
+
+### Removed
+- The Docker part.
+- `ENABLE_LOGGING` and `LOG_DIR`: every run has its log.
 
 ## [2.0.2] - 2026-12-28
 

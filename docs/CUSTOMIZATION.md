@@ -1,251 +1,101 @@
-# Customization Guide
+# Settings
 
-This guide explains how to customize updateLITE Arch Edition for your needs.
+They live in `~/.config/updatelite/config.toml`. `updatelite --create-config` writes the file with
+every setting and its default. What is missing keeps its default, a name that does not exist is
+reported, and a file that cannot be read stops updateLITE before it touches anything.
 
-## Configuration File
+## `[modules]`
 
-Location: `~/.config/updatelite/config`
+`pacman`, `aur`, `flatpak`, `firmware`, `cleanup` and `news` turn each part on or off. A part whose
+program is not installed does not show up.
 
-Create from template:
-```bash
-updatelite --create-config
-```
+## `[pacman]`
 
-## Module Configuration
+| Setting | Default | |
+|---|---|---|
+| `critical` | kernel, systemd, glibc… | Packages that call for a restart when they change, and that no automatic answer may remove |
+| `accept_renames` | `true` | Accept a conflict by itself when it is only a change of name: the new package declares that it replaces *and* provides the old one |
+| `dep_mismatch_holds` | `[]` | `"package:dependency"` pairs: hold the package back while it pins another version of the dependency |
+| `rank_mirrors` | `true` | On CachyOS, rank the mirrors first when the list is old |
+| `mirrors_max_days` | `10` | How old is old |
 
-### Disabling Modules
+Unticking a repository package in the preview is possible, but Arch does not support updating only
+some of them, and the preview says so.
 
-To disable a module, set its flag to `false`:
+## `[aur]`
 
-```bash
-ENABLE_DOCKER=false
-ENABLE_FLATPAK=false
-```
+| Setting | Default | |
+|---|---|---|
+| `skip` | `[]` | Never updated |
+| `review` | `true` | Review every PKGBUILD with `cachyos-pi-scan` before building it |
+| `trust` | `[]` | Reviewed, but never held back |
 
-### Skipping AUR Packages
+The review only reads text: nothing of the package runs.
 
-Some AUR packages may cause issues. Skip them:
+| Verdict | What happens |
+|---|---|
+| Nothing, or notes | It is built |
+| Warnings | It is built, and the new warnings are shown next to it |
+| Dangerous | It is held back, with the reason. The only way past is `trust` |
+| Could not be read | It is reviewed again when it is built |
 
-```bash
-AUR_SKIP_PACKAGES=nvidia-dkms-git problematic-pkg-git
-```
+paru fetches each package again to build it, so updateLITE gives it a `makepkg` that checks first.
+The reviewed commit is built straight away. Anything else, such as a package that changed in the
+meantime or an AUR dependency nobody had seen, is reviewed right there. The full reports are in
+`~/.local/state/updatelite/logs/scan/`. A clean review helps, but it is not a guarantee.
 
-### PKGBUILD Review (cachyos-pi-scan)
+A package that does not build is remembered with its version and compiler, and is not tried again
+until either changes or a week goes by. A dropped connection is not remembered. To try right away,
+tick it in the preview or use `--retry-failed`.
 
-Before an AUR update is built, its PKGBUILD and shipped scripts are checked
-with `cachyos-pi-scan`, the checker that comes with the CachyOS Package
-Installer (`cachyos-packageinstaller`). It only reads text; nothing from the
-package runs. Its verdict decides what happens, without ever stopping to ask:
+## `[cleanup]`
 
-| Verdict | What updateLITE does |
-|---------|----------------------|
-| Nothing flagged, or notes | Builds the update |
-| Warnings | Builds it, and lists the warnings next to the package |
-| Dangerous pattern | Holds it back and lists it in the summary with the reason |
-| Could not be read | Builds it, marked as not reviewed |
+| Setting | Default | |
+|---|---|---|
+| `orphans` | `true` | Remove the orphans shown in the preview. The ones that turn up during the update wait for the next run |
+| `keep_orphans` | `[]` | Orphans that are never offered |
+| `cache`, `cache_versions` | `true`, `2` | Versions of each installed package kept in pacman's cache. Nothing is kept of the others |
+| `journal`, `journal_days` | `true`, `7` | Days of system journal kept |
+| `user_caches` | `true` | The four below, all at once |
+| `pip`, `uv` | `true` | Only above `user_cache_min_mb` (500) |
+| `aur_builds`, `thumbnails` | `true` | Only what has not been used for `user_cache_days` (30) |
 
-Warnings a package already raised at its last review are not listed again:
-the line says they are unchanged, and only new ones are spelled out.
+## `[interface]`
 
-paru fetches each package again to build it, so updateLITE gives paru a
-`makepkg` that checks first. A checkout that is still the reviewed commit is
-built straight away; anything else, such as a package that changed on the AUR
-in the meantime or an AUR dependency that was never pending, is reviewed right
-there, before any of its PKGBUILD runs, and held back on a dangerous verdict.
-The `makepkg` fallback goes through the same check.
+| Setting | Default | |
+|---|---|---|
+| `language` | `"auto"` | `"en"`, `"es"`, or whatever the system speaks |
+| `countdown` | `5` | Seconds before it starts by itself. `0` waits for Enter |
+| `animation` | `true` | `false` leaves the screen still |
+| `phrases` | `true` | The phrase of the day |
+| `color` | `true` | `NO_COLOR` turns it off too |
 
-The full report of every flagged package is kept in `$LOG_DIR/scan/`, and
-build logs in `$LOG_DIR/build/`; both are removed after 30 days. A clean
-result is a reading aid, not a guarantee.
+`DIFFPROG` or `SUDO_EDITOR` choose the editor that compares `.pacnew` files.
 
-A package that legitimately trips the dangerous check on every release can be
-trusted: it is still reviewed and reported, but never held back.
+## From the version in Bash
 
-```bash
-AUR_SCAN_TRUST=some-installer-bin
-```
+The first time, `~/.config/updatelite/config` is copied to `config.toml`. The old file is left as it
+was and is no longer read. The Docker part is gone. A setting of the old file in the environment
+still wins for one run: `ENABLE_AUR=false updatelite`.
 
-Switch the review off entirely:
+## In a timer
 
-```bash
-ENABLE_AUR_SCAN=false
-```
-
-Without `cachyos-pi-scan` installed, AUR updates are built unreviewed and the
-AUR section says so.
-
-### Failed AUR Builds
-
-A package that cannot be built is remembered for that exact version and
-compiler, and reported in one line on later runs instead of being rebuilt every
-time. A new version or a new GCC retries it by itself, and so do 7 days. A build
-that failed for lack of network is not remembered. To try again right away:
-
-```bash
-updatelite --retry-failed
-```
-
-## Mirror Ranking
-
-On CachyOS, the mirrors are ranked with `cachyos-rate-mirrors` before syncing
-when `/etc/pacman.d/mirrorlist` is older than 10 days. CachyOS already does
-this on a timer; updateLITE only steps in when that has not happened.
-
-```bash
-RATE_MIRRORS_MAX_AGE_DAYS=20   # tolerate an older list
-RATE_MIRRORS=false             # never rank from updateLITE
-```
-
-## Cleanup Settings
-
-### Orphan Packages
-
-Disable automatic orphan removal:
-
-```bash
-CLEANUP_ORPHANS=false
-```
-
-### Package Cache
-
-The cleanup runs `pacman -Sc`, which keeps the package files of the installed
-versions and removes every other one, so a downgrade from the cache is not
-possible afterwards. To keep older versions, turn it off and let `paccache`
-(from `pacman-contrib`) trim the cache instead:
-
-```bash
-CLEANUP_CACHE=false
-```
-
-```bash
-sudo systemctl enable --now paccache.timer   # weekly, keeps 3 versions
-```
-
-### Journal Retention
-
-Keep logs longer:
-
-```bash
-JOURNAL_VACUUM_DAYS=30
-```
-
-## Critical Packages
-
-Customize which packages trigger reboot warnings:
-
-```bash
-CRITICAL_PACKAGES=linux linux-lts systemd glibc nvidia
-```
-
-## Custom Phrases
-
-Edit `lib/phrases.sh` to add your own phrases:
-
-```bash
-PHRASES=(
-    "Your custom phrase here"
-    "Another phrase"
-    # ... existing phrases
-)
-```
-
-## Logging
-
-Enable file logging:
-
-```bash
-ENABLE_LOGGING=true
-LOG_DIR=$HOME/logs/updatelite
-```
-
-Logs will be written to `$LOG_DIR/updatelite.log`
-
-## Colors
-
-Disable colored output:
-
-```bash
-ENABLE_COLORS=false
-```
-
-## Adding New Modules
-
-1. Create `lib/mymodule.sh`:
-
-```bash
-#!/usr/bin/env bash
-# mymodule.sh - Description
-
-update_mymodule() {
-    if [[ "$ENABLE_MYMODULE" != "true" ]]; then
-        return 0
-    fi
-
-    show_section "My Module" "${CYAN}" "🔧"
-
-    # Your code here
-
-    echo -e "${GREEN}  ✓ Done${RESET}"
-    end_section
-}
-```
-
-2. Add config variable to `lib/config.sh`:
-
-```bash
-declare -g ENABLE_MYMODULE="${ENABLE_MYMODULE:-false}"
-```
-
-3. Source it in the main script:
-
-```bash
-source "$LIB_DIR/mymodule.sh"
-```
-
-4. Call it in the main function:
-
-```bash
-update_mymodule
-```
-
-## Shell Aliases
-
-### Fish
-
-Add to `~/.config/fish/config.fish`:
-
-```fish
-alias up='updatelite'
-alias upd='updatelite --dry-run'
-```
-
-### Bash/Zsh
-
-Add to `~/.bashrc` or `~/.zshrc`:
-
-```bash
-alias up='updatelite'
-alias upd='updatelite --dry-run'
-```
-
-## Systemd Timer (Automatic Updates)
-
-Create `~/.config/systemd/user/updatelite.service`:
+`~/.config/systemd/user/updatelite.service`:
 
 ```ini
 [Unit]
-Description=updateLITE Arch Edition system maintenance
+Description=updateLITE
 
 [Service]
 Type=oneshot
-ExecStart=%h/.local/bin/updatelite --no-services
+ExecStart=%h/.local/bin/updatelite
 ```
 
-Create `~/.config/systemd/user/updatelite.timer`:
+`~/.config/systemd/user/updatelite.timer`:
 
 ```ini
 [Unit]
-Description=Run updateLITE Arch Edition weekly
+Description=updateLITE every week
 
 [Timer]
 OnCalendar=weekly
@@ -255,20 +105,9 @@ Persistent=true
 WantedBy=timers.target
 ```
 
-Enable:
 ```bash
 systemctl --user enable --now updatelite.timer
 ```
 
-Nothing can answer a password prompt from a timer, so this needs sudo to run
-updateLITE's commands without one (a `NOPASSWD` rule in sudoers). Without it
-the run stops at the start with "sudo authentication failed". The output goes
-to the journal: `journalctl --user -u updatelite`.
-
-## Environment Variables
-
-A key set in the environment wins over the config file for that run:
-
-```bash
-ENABLE_DOCKER=true updatelite
-```
+Nobody can type a password there, so sudo has to work without one. Without it the run ends with 2
+before starting. A real conflict is answered with a no.
