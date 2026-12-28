@@ -1,0 +1,40 @@
+#!/bin/sh
+. "$W/bin/lib.sh"
+[ -f "$W/aur-down" ] && { echo "error: could not reach aur.archlinux.org" >&2; exit 1; }
+pending() { # name version base old
+    [ -f "$W/aur" ] || return
+    while read -r n v b; do old=$(ver "$n") && [ "$old" != "$v" ] && echo "$n $v $b $old"; done < "$W/aur"
+}
+makepkg=makepkg only= ignore= mode=$1
+shift
+while [ $# -gt 0 ]; do
+    case $1 in
+        --makepkg) makepkg=$2; shift ;;
+        --color) shift ;;
+        --ignore=*) ignore=${1#--ignore=} ;;
+        --*) ;;
+        *) only=$1 ;;
+    esac
+    shift
+done
+case $mode in
+    -Qua) pending | while read -r n v b old; do echo "$n $old -> $v"; done; [ -n "$(pending)" ] ;;
+    -Sua | -S)
+        [ "$mode" = -Sua ] && [ -f "$W/bulk-breaks" ] && { echo "error: something in the lot is wrong"; exit 1; }
+        bad=0
+        pending > "$W/aur-plan"
+        for b in $(cut -d' ' -f3 "$W/aur-plan" | sort -u); do
+            names=
+            while read -r n v base old; do
+                [ "$base" = "$b" ] && ! listed "$n" "$ignore" && { [ -z "$only" ] || [ "$only" = "$n" ]; } && names="$names $n"
+            done < "$W/aur-plan"
+            [ -n "$names" ] || continue
+            dir=$W/paru/$b
+            [ -d "$dir" ] || git clone -q "https://aur.archlinux.org/$b.git" "$dir"
+            git -C "$dir" pull -q
+            # paru aborts the lot at the first package that does not build.
+            (cd "$dir" && "$makepkg" -f) || { echo "error: failed to build '$b'"; bad=1; break; }
+            for n in $names; do move "$n" "$(grep "^$n " "$W/aur" | cut -d' ' -f2)" "$b"; done
+        done
+        exit $bad ;;
+esac

@@ -1,0 +1,8 @@
+#!/bin/sh
+. "$W/bin/lib.sh"
+if grep -q EVIL "$2/PKGBUILD"; then
+    echo '{"findings":[{"severity":"danger","title":"runs code from the network"}]}'; exit 2
+elif grep -q ODD "$2/PKGBUILD"; then
+    echo '{"findings":[{"severity":"warning","title":"has an odd look"}]}'; exit 1
+fi
+echo '{"findings":[]}'

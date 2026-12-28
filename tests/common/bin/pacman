@@ -1,0 +1,75 @@
+#!/bin/sh
+. "$W/bin/lib.sh"
+newer() { # name version repo size, for what the repositories have and the system has not
+    while read -r n v r s; do
+        old=$(ver "$n") || old=
+        [ -n "$n" ] && [ "$old" != "$v" ] && echo "$n $v $r $s $old"
+    done < "$W/repo"
+}
+upgrade() {
+    ignore=
+    for a; do case $a in --ignore=*) ignore=${a#--ignore=} ;; esac; done
+    echo ":: Synchronizing package databases..."
+    echo " core is up to date"
+    echo ":: Starting full system upgrade..."
+    echo "resolving dependencies..."
+    echo "looking for conflicting packages..."
+    if [ -f "$W/conflict" ]; then
+        read -r new victim < "$W/conflict"
+        printf ':: %s-1.0-1 and %s-1.0-1 are in conflict. Remove %s? [y/N] ' "$new" "$victim" "$victim"
+        read -r a
+        case $a in
+            [yY]*) v=$(ver "$victim"); drop "$victim"; log "removed $victim ($v)"; move "$new" 1.0-1 ;;
+            *)
+                echo "error: unresolvable package conflicts detected"
+                echo "error: failed to prepare transaction (conflicting dependencies)"
+                echo ":: $new-1.0-1 and $victim-1.0-1 are in conflict"
+                exit 1 ;;
+        esac
+    fi
+    newer > "$W/plan"
+    if [ ! -s "$W/plan" ]; then echo " there is nothing to do"; exit 0; fi
+    printf '\nPackage (9)  Old Version  New Version  Net Change  Download Size\n\n'
+    while read -r n v r s old; do listed "$n" "$ignore" || echo "$r/$n  $old  $v  0.00 MiB  1.00 MiB"; done < "$W/plan"
+    printf '\n:: Proceed with installation? [Y/n] '
+    read -r a
+    case $a in [nN]*) exit 1 ;; esac
+    echo ":: Retrieving packages..."
+    # What a test wants to go wrong, or to happen in the middle.
+    [ -f "$W/trouble" ] && . "$W/trouble"
+    echo ":: Running pre-transaction hooks..."
+    echo "(1/1) Performing snapper pre snapshots for the following configurations..."
+    echo "==> root: 42"
+    echo ":: Processing package changes..."
+    of=$(wc -l < "$W/plan") at=0
+    while read -r n v r s old; do
+        listed "$n" "$ignore" && continue
+        at=$((at + 1))
+        printf '(%s/%s) upgrading %s  [####] 50%%\r' "$at" "$of" "$n"
+        printf '(%s/%s) upgrading %s  [####] 100%%\n' "$at" "$of" "$n"
+        move "$n" "$v"
+    done < "$W/plan"
+    echo ":: Running post-transaction hooks..."
+    echo "(1/1) Performing snapper post snapshots for the following configurations..."
+    echo "==> root: 43"
+}
+case $1 in
+    -Syu | -Syyu) shift; upgrade "$@" ;;
+    -Sup) newer | while read -r n v r s old; do printf '%s\t%s\t%s\t%s\n' "$n" "$v" "$r" "$s"; done ;;
+    -Qu) newer | while read -r n v r s old; do echo "$n $old -> $v"; done ;;
+    -Qtdq) cat "$W/orphans" 2>/dev/null; [ -s "$W/orphans" ] ;;
+    -Rns)
+        shift 3
+        for p; do v=$(ver "$p"); drop "$p"; log "removed $p ($v)"; sed -i "/^$p\$/d" "$W/orphans"; done ;;
+    -Q) v=$(ver "$2") && echo "$2 $v" ;;
+    -Qq) ver "$2" > /dev/null && echo "$2" ;;
+    -Qqp) sed -n 1p "$2" ;;
+    -Qoq) exit 1 ;;
+    -Si) cat "$W/info/$2" 2>/dev/null ;;
+    -S) touch "$W/keys-renewed" ;;
+    -U)
+        shift 3
+        printf ':: Proceed with installation? [Y/n] '; read -r a
+        for f; do move "$(sed -n 1p "$f")" "$(sed -n 2p "$f")" "$(sed -n 3p "$f")"; done ;;
+    *) echo "fake pacman: $*" >&2; exit 9 ;;
+esac

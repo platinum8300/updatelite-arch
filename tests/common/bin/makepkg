@@ -1,0 +1,12 @@
+#!/bin/sh
+. "$W/bin/lib.sh"
+b=$(basename "$PWD")
+case $1 in
+    --printsrcinfo) sh ./PKGBUILD; exit ;;
+    --packagelist) ls "$PWD"/*.pkg 2>/dev/null; exit ;;
+esac
+v=$(sed -n 's/^.*pkgver = //p' .SRCINFO)
+echo "==> Making package: $b $v (today)"
+if [ -f "$W/breaks/$b" ]; then . "$W/breaks/$b"; fi
+sed -n 's/^.*pkgname = //p' .SRCINFO | while read -r n; do printf '%s\n%s\n%s\n' "$n" "$v" "$b" > "$n.pkg"; done
+echo "==> Finished making: $b $v (today)"

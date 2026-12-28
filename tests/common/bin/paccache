@@ -1,0 +1,8 @@
+#!/bin/sh
+. "$W/bin/lib.sh"
+old=$W/var/cache/pacman/pkg/alpha-0.1-1-any.pkg.tar.zst
+case "$*" in
+    -d*-k2) [ -f "$old" ] && echo "$old" ;;
+    -r*-k2) rm -f "$old" ;;
+esac
+exit 0

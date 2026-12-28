@@ -1,0 +1,6 @@
+#!/bin/sh
+. "$W/bin/lib.sh"
+case $1 in
+    get-updates) [ -f "$W/firmware" ] || exit 2; cat "$W/firmware" ;;
+    update) [ -f "$W/firmware-breaks" ] && { echo "failed to write"; exit 1; }; exit 0 ;;
+esac

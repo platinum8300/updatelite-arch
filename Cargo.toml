@@ -1,0 +1,31 @@
+[package]
+name = "updatelite"
+version = "3.0.0"
+edition = "2024"
+rust-version = "1.89"
+description = "System maintenance for Arch Linux and CachyOS, in one neon terminal"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/platinum8300/updatelite-arch"
+publish = false
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+clap = "4"
+clap_complete = "4"
+crossterm = "0.29"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+rustix = { version = "1", features = ["event", "process", "pty", "stdio", "termios"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+signal-hook = "0.3"
+toml = "0.9"
+unicode-width = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

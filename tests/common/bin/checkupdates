@@ -1,0 +1,6 @@
+#!/bin/sh
+. "$W/bin/lib.sh"
+[ -f "$W/offline" ] && { echo "==> ERROR: Cannot fetch updates" >&2; exit 1; }
+out=$(pacman -Qu | grep -v '  -> ')
+[ -n "$out" ] || exit 2
+echo "$out"

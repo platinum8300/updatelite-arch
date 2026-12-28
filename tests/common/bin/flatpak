@@ -1,0 +1,9 @@
+#!/bin/sh
+. "$W/bin/lib.sh"
+case $1 in
+    remote-ls) cat "$W/flatpaks" 2>/dev/null; exit 0 ;;
+    list) printf 'org.one.App\t1.0\n' ;;
+    update)
+        [ -f "$W/flatpak-breaks" ] && { sed -i 1d "$W/flatpaks"; echo "error: 404"; exit 1; }
+        : > "$W/flatpaks" ;;
+esac

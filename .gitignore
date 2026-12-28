@@ -26,3 +26,6 @@ config/updatelite.conf
 # Build artifacts
 *.tar.gz
 *.zip
+
+# Rust
+/target

@@ -1,0 +1,5 @@
+#!/bin/sh
+. "$W/bin/lib.sh"
+[ "$1" = --disk-usage ] || : > "$W/vacuumed"
+[ -f "$W/vacuumed" ] && n=10.0M || n=30.0M
+echo "Archived and active journals take up $n in the file system."

@@ -1,0 +1,21 @@
+#!/bin/sh
+. "$W/bin/lib.sh"
+ask=tty
+while :; do
+    case $1 in
+        -k) shift ;;
+        -n) ask=no; shift ;;
+        -S) ask=stdin; shift ;;
+        -p) shift 2 ;;
+        *) break ;;
+    esac
+done
+if [ -f "$W/password" ]; then
+    case $ask in
+        no) echo "sudo: a password is required" >&2; exit 1 ;;
+        stdin) read -r p ;;
+        tty) printf '%s' "$SUDO_PROMPT" > /dev/tty; stty -echo < /dev/tty; read -r p < /dev/tty; stty echo < /dev/tty; echo ;;
+    esac
+    [ "$p" = "$(cat "$W/password")" ] || { echo "Sorry, try again." >&2; exit 1; }
+fi
+exec "$@"
