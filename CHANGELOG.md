@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.2] - 2026-12-28
+
+### Fixed
+- **A failed upgrade was reported as a good one.** When pacman failed, the
+  summary said "System already up to date", the footer "COMPLETED", and the
+  exit status was 0. The summary now opens with the failure and its reason, the
+  footer names the steps that failed, and the run exits 1 when any did.
+- **A failed upgrade no longer continues into the AUR and the cleanup.** With
+  the databases synced and the system not upgraded, an AUR build could pull its
+  dependencies into a partial upgrade, and `pacman -Sc`, which keeps only the
+  installed versions, deleted the packages just downloaded. The AUR, the
+  orphans and the package cache are skipped; Flatpak and the rest go on.
+- **Flatpak apps were listed as updated when the update had failed.**
+- **Firmware errors counted as an update.** Any `fwupdmgr` error, in the check
+  or in the update, ended as "1 updated".
+- **A dropped connection held an AUR package back until its next version.** A
+  build that failed for lack of network is no longer remembered, and every
+  other failure is retried after 7 days, not only those of `-git` packages.
+
 ## [2.0.1] - 2026-12-06
 
 ### Fixed

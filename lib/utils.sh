@@ -17,7 +17,7 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 # Script version
-VERSION="2.0.1"
+VERSION="2.0.2"
 
 # Tracking variables
 declare -g UPDATES_PACMAN=0
