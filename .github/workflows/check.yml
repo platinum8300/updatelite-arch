@@ -1,0 +1,33 @@
+name: check
+
+on:
+  push:
+    branches: [main, v3]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    # Arch itself: one of the test suites drives the real pacman, in a folder of its own.
+    container: archlinux:latest
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed base-devel git rust shellcheck libarchive zstd which
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # updateLITE refuses to run as root, and so do its tests.
+      - name: User
+        run: useradd -m ci && chown -R ci .
+      - name: Format
+        run: runuser -u ci -- cargo fmt --check
+      - name: Lint
+        run: runuser -u ci -- cargo clippy --all-targets --locked -- -D warnings
+      - name: Test
+        run: runuser -u ci -- cargo test --locked
+      - name: Scripts
+        run: shellcheck install.sh uninstall.sh
