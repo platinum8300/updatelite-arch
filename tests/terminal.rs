@@ -121,9 +121,11 @@ fn system() -> World {
 #[test]
 fn a_dry_run_lists_and_changes_nothing() {
     let w = system();
+    w.write("etc/thing.conf.pacnew", "new\n");
     let (code, out, _) = plain(&w, &["--dry-run"]);
     assert_eq!(code, 0, "{out}");
-    for what in ["Repositories (2)", "alpha", "1.0-1 → 2.0-1", "AUR (1)", "3 updates · 2.0 MiB to download"] {
+    for what in ["Repositories (2)", "alpha", "1.0-1 → 2.0-1", "AUR (1)", "3 updates · 2.0 MiB to download", "1 .pacnew file to review"]
+    {
         assert!(out.contains(what), "{what}\n{out}");
     }
     assert!(!out.contains('\x1b'), "no colours in a pipe");

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::localdb::{self, Installed};
+use super::pacman::field;
 use super::pty::Ctx;
 use super::sudo::Sudo;
 use super::{Change, Orphan, Phase, Preview, Progress, Report, Waste};
@@ -16,34 +17,72 @@ use crate::t;
 
 // ── Orphans ────────────────────────────────────────────────────────────────
 
-/// Packages that came as a dependency of something that is gone.
-pub fn orphans(sys: &Sys, cfg: &Config, installed: &HashMap<String, Installed>) -> Vec<Orphan> {
-    let names = sys.cmd("pacman").arg("-Qtdq").capture().out;
-    let known = |n: &str| installed.get(n).cloned().unwrap_or_default();
-    names
-        .lines()
-        .filter(|n| !n.is_empty() && !cfg.cleanup.keep_orphans.iter().any(|k| k == n))
-        .map(|n| (n, known(n)))
-        .map(|(n, p)| Orphan { name: n.into(), version: p.version, size: p.size, description: p.description, selected: true })
+/// Every package that came as a dependency, with what needs it or can make use of it.
+fn dependencies(sys: &Sys) -> HashMap<String, Vec<String>> {
+    let said = sys.cmd("pacman").arg("-Qdi").capture().out;
+    said.split("\n\n")
+        .filter_map(|p| {
+            let mut by = field(p, "Required By");
+            by.extend(field(p, "Optional For"));
+            by.retain(|b| b != "None");
+            Some((field(p, "Name").pop()?, by))
+        })
         .collect()
 }
 
-/// Removes the orphans the user saw and left ticked. The ones that turn up during the update wait
-/// for the next run, where they will be seen first.
+/// Packages that came as a dependency of something that is gone, and the ones only they need:
+/// pacman would take those along without a word.
+pub fn orphans(sys: &Sys, cfg: &Config, installed: &HashMap<String, Installed>) -> Vec<Orphan> {
+    let keep = |n: &str| cfg.cleanup.keep_orphans.iter().any(|k| k == n);
+    let mut names: Vec<String> = sys.cmd("pacman").arg("-Qtdq").capture().out.lines().map(Into::into).collect();
+    names.retain(|n| !n.is_empty() && !keep(n));
+    if !names.is_empty() {
+        let all = dependencies(sys);
+        loop {
+            let after = |n: &String, by: &[String]| !names.contains(n) && !by.is_empty() && by.iter().all(|b| names.contains(b));
+            let mut more: Vec<String> = all.iter().filter(|(n, by)| !keep(n) && after(n, by)).map(|(n, _)| n.clone()).collect();
+            if more.is_empty() {
+                break;
+            }
+            more.sort();
+            names.extend(more);
+        }
+    }
+    let known = |n: &str| installed.get(n).cloned().unwrap_or_default();
+    names
+        .into_iter()
+        .map(|n| (known(&n), n))
+        .map(|(p, name)| Orphan { name, version: p.version, size: p.size, description: p.description, selected: true })
+        .collect()
+}
+
+/// Removes the orphans the user saw and left ticked, and nothing else. The ones that turn up
+/// during the update wait for the next run, where they will be seen first.
 fn remove_orphans(ctx: &mut Ctx, seen: &[Orphan], report: &mut Report) -> Result<(), String> {
-    let now: HashSet<String> = ctx.sys.cmd("pacman").arg("-Qtdq").capture().out.lines().map(Into::into).collect();
-    let going: Vec<&Orphan> = seen.iter().filter(|o| o.selected && now.contains(&o.name)).collect();
-    let new = now.iter().filter(|n| !seen.iter().any(|o| o.name == **n) && !ctx.cfg.cleanup.keep_orphans.contains(n)).count();
+    let new = orphans(&ctx.sys, &ctx.cfg, &HashMap::new()).iter().filter(|n| !seen.iter().any(|o| o.name == n.name)).count();
     if new > 0 {
         let n = crate::i18n::count(new, &t!("new orphan", "huérfano nuevo"), &t!("new orphans", "huérfanos nuevos"));
         report.notes.push(t!("{n}: next time you will be able to choose", "{n}: la próxima vez podrás elegir"));
+    }
+    let all = dependencies(&ctx.sys);
+    let mut going: Vec<&str> = seen.iter().filter(|o| o.selected && all.contains_key(&o.name)).map(|o| o.name.as_str()).collect();
+    // The update may have brought something that needs one, or the user may be keeping it.
+    let mut needed = Vec::new();
+    while let Some(i) = going.iter().position(|n| all[*n].iter().any(|b| !going.contains(&b.as_str()))) {
+        needed.push(going.remove(i));
+    }
+    if !needed.is_empty() {
+        let names = needed.join(", ");
+        report
+            .notes
+            .push(t!("Not removed, because something still needs it: {names}", "Sin quitar, porque algo lo necesita todavía: {names}"));
     }
     if going.is_empty() {
         return Ok(());
     }
     ctx.step(t!("removing orphans", "quitando huérfanos"));
     let from = localdb::log_size(&ctx.sys);
-    let cmd = Sudo::cmd(&ctx.sys, "pacman").args(["-Rns", "--color", "never"]).args(going.iter().map(|o| &o.name));
+    let cmd = Sudo::cmd(&ctx.sys, "pacman").args(["-Rn", "--color", "never"]).args(&going);
     let end = ctx.pty(&cmd, |_, _| {});
     for e in localdb::log_since(&ctx.sys, from).into_iter().filter(|e| e.action == localdb::Action::Removed) {
         ctx.package(Phase::Cleanup, &e.change.name, Progress::Done);

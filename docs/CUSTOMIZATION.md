@@ -13,7 +13,7 @@ program is not installed does not show up.
 
 | Setting | Default | |
 |---|---|---|
-| `critical` | kernel, systemd, glibc… | Packages that call for a restart when they change, and that no automatic answer may remove |
+| `critical` | kernel, systemd, glibc… | Packages that call for a restart when they change. A conflict over one of them is always asked about |
 | `accept_renames` | `true` | Accept a conflict by itself when it is only a change of name: the new package declares that it replaces *and* provides the old one |
 | `dep_mismatch_holds` | `[]` | `"package:dependency"` pairs: hold the package back while it pins another version of the dependency |
 | `rank_mirrors` | `true` | On CachyOS, rank the mirrors first when the list is old |
@@ -52,7 +52,7 @@ tick it in the preview or use `--retry-failed`.
 
 | Setting | Default | |
 |---|---|---|
-| `orphans` | `true` | Remove the orphans shown in the preview. The ones that turn up during the update wait for the next run |
+| `orphans` | `true` | Remove the orphans shown in the preview, which include what only they need. The ones that turn up during the update wait for the next run |
 | `keep_orphans` | `[]` | Orphans that are never offered |
 | `cache`, `cache_versions` | `true`, `2` | Versions of each installed package kept in pacman's cache. Nothing is kept of the others |
 | `journal`, `journal_days` | `true`, `7` | Days of system journal kept |

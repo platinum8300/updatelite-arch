@@ -75,11 +75,15 @@ fn essence(r: &Report, room: usize) -> (Vec<Line<'static>>, Vec<String>) {
         need.push(tr!("Services that failed: {which}", "Servicios que han fallado: {which}"));
     }
     if r.pacnew > 0 {
-        let n = count(r.pacnew, &tr!(".pacnew file", "fichero .pacnew"), &tr!(".pacnew files", "ficheros .pacnew"));
-        need.push(tr!("{n} to review", "{n} por revisar"));
+        need.push(to_review(r.pacnew));
     }
     need.extend(r.notes.iter().cloned());
     (out, need)
+}
+
+pub fn to_review(pacnew: usize) -> String {
+    let n = count(pacnew, &tr!(".pacnew file", "fichero .pacnew"), &tr!(".pacnew files", "ficheros .pacnew"));
+    tr!("{n} to review", "{n} por revisar")
 }
 
 /// What stays in the terminal when the interface closes.

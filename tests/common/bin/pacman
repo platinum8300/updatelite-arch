@@ -58,7 +58,12 @@ case $1 in
     -Sup) newer | while read -r n v r s old; do printf '%s\t%s\t%s\t%s\n' "$n" "$v" "$r" "$s"; done ;;
     -Qu) newer | while read -r n v r s old; do echo "$n $old -> $v"; done ;;
     -Qtdq) cat "$W/orphans" 2>/dev/null; [ -s "$W/orphans" ] ;;
-    -Rns)
+    -Qdi) # what is in "orphans", and in "needs" what each one needs
+        { while read -r n; do echo "$n None"; done < "$W/orphans"; cat "$W/needs"; } 2>/dev/null | while read -r n by; do
+            [ "$by" = None ] || ver "$by" > /dev/null || by=None
+            printf 'Name            : %s\nRequired By     : %s\nOptional For    : None\n\n' "$n" "$by"
+        done ;;
+    -Rn)
         shift 3
         for p; do v=$(ver "$p"); drop "$p"; log "removed $p ($v)"; sed -i "/^$p\$/d" "$W/orphans"; done ;;
     -Q) v=$(ver "$2") && echo "$2 $v" ;;

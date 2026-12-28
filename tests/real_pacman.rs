@@ -127,3 +127,37 @@ fn a_file_in_the_way_is_explained() {
     assert!(why.contains("Files on disk are in the way"), "{why}");
     assert_eq!(w.version("alpha").unwrap(), "1.0-1");
 }
+
+#[test]
+fn removes_the_orphans_that_were_seen_and_no_more() {
+    let Some(mut w) = world() else { return };
+    let root = w.sys.root.display().to_string();
+    let repo = format!("{root}/repo2");
+    sh(MAKE, &[&repo, "lonely", "1-1", "depend=helper", "depend=kept"]);
+    sh(MAKE, &[&repo, "helper", "1-1"]);
+    sh(MAKE, &[&repo, "kept", "1-1"]);
+    let pacman = format!("{root}/bin/pacman");
+    sh(
+        "p=$1; cd \"$2\"; shift 2; \"$p\" -U --noconfirm --asdeps \"$@\"",
+        &[&pacman, &repo, "lonely-1-1-any.pkg.tar.zst", "helper-1-1-any.pkg.tar.zst", "kept-1-1-any.pkg.tar.zst"],
+    );
+    w.cfg.cleanup.keep_orphans = vec!["kept".into()];
+    w.answer = Some(|_| Answer::Yes);
+    let p = w.look();
+    assert_eq!(p.orphans.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), ["lonely", "helper"]);
+    let (r, told) = w.go(&p);
+    let r = r.unwrap();
+    assert!(r.ok(), "{:?}\n{}", r.phases, told.log.join("\n"));
+    assert!(w.version("lonely").is_none() && w.version("helper").is_none() && w.version("kept").is_some());
+}
+
+#[test]
+fn a_hook_that_fails_does_not_go_unseen() {
+    let Some(mut w) = world() else { return };
+    // Without being root, pacman cannot enter the root of this system, so any hook fails.
+    w.write("hooks/boot.hook", "[Trigger]\nOperation = Upgrade\nType = Package\nTarget = *\n[Action]\nDescription = Making the boot image...\nWhen = PostTransaction\nExec = /bin/false\n");
+    w.answer = Some(|_| Answer::Yes);
+    let r = w.run();
+    assert!(r.ok(), "{:?}", r.phases);
+    assert!(r.notes.iter().any(|n| n.contains("before restarting: Making the boot image")), "{:?}", r.notes);
+}

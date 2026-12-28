@@ -70,6 +70,40 @@ fn everything_is_updated_and_told() {
 }
 
 #[test]
+fn a_hook_that_fails_is_told_although_pacman_ends_well() {
+    let w = full();
+    w.write("trouble", "echo '(3/7) Updating linux initcpios...'; echo 'error: command failed to execute correctly'\n");
+    let r = w.run();
+    assert!(r.ok(), "{:?}", r.phases);
+    assert!(r.notes.iter().any(|n| n.contains("before restarting: Updating linux initcpios")), "{:?}", r.notes);
+}
+
+#[test]
+fn what_an_orphan_takes_along_is_seen_and_chosen_too() {
+    let fresh = || {
+        let w = World::new();
+        w.package("lonely", "1-1", None).package("helper", "1-1", None).package("kept", "1-1", None);
+        w.write("orphans", "lonely\n").write("needs", "helper lonely\nkept helper\n");
+        w
+    };
+    let mut w = fresh();
+    w.cfg.cleanup.keep_orphans = vec!["kept".into()];
+    let p = w.look();
+    assert_eq!(p.orphans.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), ["lonely", "helper"]);
+    let r = w.go(&p).0.unwrap();
+    assert_eq!((names(&r.removed), w.version("kept").is_some()), (vec!["lonely", "helper"], true));
+
+    // Keeping one keeps what it needs.
+    let w = fresh();
+    let mut p = w.look();
+    assert_eq!(p.orphans.len(), 3);
+    p.orphans[0].selected = false;
+    let r = w.go(&p).0.unwrap();
+    assert!(r.ok() && r.removed.is_empty() && w.version("helper").is_some(), "{:?}", r.phases);
+    assert!(r.notes.iter().any(|n| n.contains("something still needs it")), "{:?}", r.notes);
+}
+
+#[test]
 fn with_nothing_to_update_it_still_cleans() {
     let w = World::new();
     w.package("quiet", "3-1", None).package("lonely", "1-1", None).write("orphans", "lonely\n");

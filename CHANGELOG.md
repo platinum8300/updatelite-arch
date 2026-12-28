@@ -30,12 +30,15 @@ settings of the version in Bash are copied over.
 - Only one updateLITE runs at a time, and it does not start while something else
   is using pacman.
 - Failed services of the user's own session, and not only the system's.
+- **Hooks that fail are reported.** pacman ends well even when what failed is the
+  boot image, and that has to be known before restarting.
 
 ### Changed
 - **pacman's cache keeps two versions** of each installed package, and nothing of
   the others, with `paccache`. `pacman -Sc` left no way to downgrade.
 - **Orphans are shown before they are removed**, and `keep_orphans` protects
-  them for good. The ones that appear during the update wait for the next run.
+  them for good. What only an orphan needs is listed too, instead of going along
+  unseen. The ones that appear during the update wait for the next run.
 - The databases are refreshed with `-Syu`. `-Syyu` is only used right after the
   mirrors are ranked.
 - Stopping, with `q`, Ctrl+C or by closing the terminal, waits for the current

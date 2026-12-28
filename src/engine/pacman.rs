@@ -147,6 +147,24 @@ pub fn diagnose(lines: &[String]) -> Failure {
     }
 }
 
+/// Hooks and package scripts that failed. pacman goes on and ends well even when what failed is
+/// the image the computer starts from.
+pub fn broken_steps(lines: &[String]) -> Vec<String> {
+    let mut found = Vec::new();
+    for (i, _) in lines.iter().enumerate().filter(|(_, l)| l.contains("error: command failed to execute correctly")) {
+        let what = lines[..i].iter().rev().find_map(|l| match read_sign(l)? {
+            Sign::Hook { what, .. } => Some(what),
+            Sign::Package { name, .. } => Some(name),
+            _ => None,
+        });
+        let what = what.unwrap_or_else(|| "pacman".into());
+        if !found.contains(&what) {
+            found.push(what);
+        }
+    }
+    found
+}
+
 impl Failure {
     pub fn reason(&self) -> String {
         match self {

@@ -121,7 +121,14 @@ fn look_around(ctx: &Ctx, services_too: bool, r: &mut Report) {
         r.services = services::failed(&ctx.sys);
     }
     ctx.step(t!("looking at the kernel in use", "mirando el kernel en uso"));
-    r.reboot = reboot::reasons(&ctx.sys, &ctx.cfg, &log_of(&r.log));
+    let printed = log_of(&r.log);
+    r.reboot = reboot::reasons(&ctx.sys, &ctx.cfg, &printed);
+    for what in pacman::broken_steps(&printed) {
+        r.notes.push(t!(
+            "This step failed, look at the log before restarting: {what}",
+            "Este paso ha fallado, mira el registro antes de reiniciar: {what}"
+        ));
+    }
     r.pacnew = pacnew::pending(&ctx.sys).map_or(0, |p| p.len());
 }
 

@@ -142,7 +142,11 @@ pub fn plan(p: &Preview) -> String {
 
 /// `--dry-run`: 1 when something could not be checked.
 pub fn dry_run(sys: &Sys, cfg: &Config, retry: bool, notices: &[String]) -> u8 {
-    let p = look(sys, cfg, retry, notices, &Paper::new(cfg));
+    let paper = Paper::new(cfg);
+    let p = look(sys, cfg, retry, notices, &paper);
+    if !p.pacnew.is_empty() {
+        paper.point(PINK_HI, summary::to_review(p.pacnew.len()));
+    }
     u8::from(p.problems.iter().any(|(c, _)| matches!(c, Check::Repos | Check::Aur | Check::Flatpak | Check::Firmware)))
 }
 
