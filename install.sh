@@ -1,314 +1,167 @@
 #!/usr/bin/env bash
 #
-# updatelite installer
+# Installs updateLITE in ~/.local/bin, with the completions of fish, bash and zsh.
 #
-
+# The binary comes from the GitHub release of this version, checked against its SHA-256. When there
+# is none for it, it is built here with cargo. Run it again to update.
 set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
 
-# Colors
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[0;33m'
-CYAN='\033[0;36m'
-BOLD='\033[1m'
-RESET='\033[0m'
+REPO=https://github.com/platinum8300/updatelite-arch
+ASSET=updatelite-x86_64-linux
+BIN=$HOME/.local/bin
+DATA=${XDG_DATA_HOME:-$HOME/.local/share}
+CONFIG=${XDG_CONFIG_HOME:-$HOME/.config}
 
-# Installation paths
-INSTALL_BIN="$HOME/.local/bin"
-INSTALL_LIB="$HOME/.local/share/updatelite/lib"
-CONFIG_DIR="$HOME/.config/updatelite"
+if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
+    cyan=$'\e[38;2;0;255;255m' pink=$'\e[38;2;255;46;139m' purple=$'\e[38;2;181;143;255m' off=$'\e[0m'
+else
+    cyan='' pink='' purple='' off=''
+fi
 
-# Script directory
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# t ENGLISH SPANISH: the one for the language of the system
+t() {
+    case ${LC_ALL:-${LC_MESSAGES:-${LANG:-}}} in
+        es*) printf '%s' "$2" ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+good() { echo "${cyan}●${off} $(t "$@")"; }
+note() { echo "${purple}●${off} $(t "$@")"; }
+bad() { echo "${pink}●${off} $(t "$@")" >&2; }
 
-print_header() {
-    echo -e "\n${BOLD}${CYAN}═══════════════════════════════════════════════════════${RESET}"
-    echo -e "${BOLD}     updateLITE Arch Edition installer${RESET}"
-    echo -e "${BOLD}${CYAN}═══════════════════════════════════════════════════════${RESET}\n"
+usage() {
+    t "Usage: ./install.sh [--build] [--no-deps]
+
+  --build    build it here instead of downloading it
+  --no-deps  do not install paru or pacman-contrib" \
+        "Uso: ./install.sh [--build] [--no-deps]
+
+  --build    compilarlo aquí en lugar de descargarlo
+  --no-deps  no instalar paru ni pacman-contrib"
+    echo
 }
 
-print_success() {
-    echo -e "${GREEN}[OK]${RESET} $1"
-}
+have() { command -v "$1" > /dev/null 2>&1; }
 
-print_error() {
-    echo -e "${RED}[ERROR]${RESET} $1" >&2
-}
+version() { sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1; }
 
-print_warning() {
-    echo -e "${YELLOW}[WARN]${RESET} $1"
-}
-
-print_info() {
-    echo -e "${CYAN}[INFO]${RESET} $1"
-}
-
-# Check requirements
-check_requirements() {
-    print_info "Checking requirements..."
-
-    # Check bash version
-    if [[ "${BASH_VERSION%%.*}" -lt 4 ]]; then
-        print_error "Bash 4.0+ required (found: $BASH_VERSION)"
-        exit 1
+# paru builds the AUR updates. CachyOS and Chaotic-AUR carry it in a repository. Plain Arch does
+# not, and there paru-bin is built with makepkg. Failing here stops nothing: updateLITE says that it
+# leaves the AUR out.
+install_paru() {
+    if pacman -Si paru > /dev/null 2>&1; then
+        sudo pacman -S --needed --noconfirm paru
+        return
     fi
-    print_success "Bash version: $BASH_VERSION"
-
-    # Check if Arch-based
-    if [[ ! -f /etc/arch-release ]] && [[ ! -f /etc/cachyos-release ]]; then
-        print_error "This script requires Arch Linux"
-        exit 1
-    fi
-    print_success "Distribution: $(cat /etc/os-release | grep '^NAME=' | cut -d= -f2 | tr -d '\"')"
-
-    # Check pacman
-    if ! command -v pacman &>/dev/null; then
-        print_error "pacman not found"
-        exit 1
-    fi
-    print_success "pacman found"
-
-    # Check sudo
-    if ! command -v sudo &>/dev/null; then
-        print_error "sudo not found"
-        exit 1
-    fi
-    print_success "sudo found"
+    local dir
+    dir=$(mktemp -d)
+    # shellcheck disable=SC2064 # the folder of now, not the one of then
+    trap "rm -rf '$dir'" RETURN
+    sudo pacman -S --needed --noconfirm base-devel git \
+        && git clone --depth 1 https://aur.archlinux.org/paru-bin.git "$dir/paru-bin" \
+        && (cd "$dir/paru-bin" && makepkg -si --noconfirm)
 }
 
-# Make sure paru is installed: it builds the AUR updates, as it does for the
-# CachyOS Package Installer.
-#
-# CachyOS and Chaotic-AUR carry paru in a repository. Plain Arch does not, so
-# there it is built from paru-bin in the AUR with makepkg, the standard way to
-# bootstrap an AUR helper. Failing here does not stop the installation:
-# updateLITE runs without paru and says that it skips the AUR.
-have_command() {
-    command -v "$1" &>/dev/null
-}
-
-ensure_paru() {
-    if have_command paru; then
-        print_success "paru found"
-        return 0
-    fi
-
-    if pacman -Si paru &>/dev/null; then
-        print_info "Installing paru from the repositories..."
-        if sudo pacman -S --needed --noconfirm paru; then
-            print_success "paru installed"
-            return 0
-        fi
-    else
-        print_info "paru is not in your repositories: building paru-bin from the AUR..."
-        local build_dir
-        build_dir=$(mktemp -d)
-        if sudo pacman -S --needed --noconfirm base-devel git \
-            && git clone --depth 1 https://aur.archlinux.org/paru-bin.git "$build_dir/paru-bin" \
-            && (cd "$build_dir/paru-bin" && makepkg -si --noconfirm); then
-            rm -rf "$build_dir"
-            print_success "paru installed"
-            return 0
-        fi
-        rm -rf "$build_dir"
-    fi
-
-    print_warning "Could not install paru: AUR updates are skipped until it is installed"
-}
-
-# Install dependencies
 install_deps() {
-    print_info "Checking dependencies..."
-
-    ensure_paru
-
-    local to_install=()
-
-    # pacman-contrib provides checkupdates, which the dry run uses
-    if ! have_command checkupdates; then
-        to_install+=("pacman-contrib")
+    if ! have paru; then
+        note "Installing paru, for the AUR" "Instalando paru, para el AUR"
+        install_paru || bad "paru could not be installed: the AUR will be left out until it is" \
+            "No se ha podido instalar paru: el AUR se quedará fuera hasta que esté"
     fi
-
-    if [[ ${#to_install[@]} -gt 0 ]]; then
-        print_info "Installing: ${to_install[*]}"
-        sudo pacman -S --noconfirm "${to_install[@]}"
-        print_success "Dependencies installed"
-    else
-        print_success "All dependencies satisfied"
+    if ! have checkupdates; then
+        note "Installing pacman-contrib, to look for updates without touching the system" \
+            "Instalando pacman-contrib, para buscar actualizaciones sin tocar el sistema"
+        sudo pacman -S --needed --noconfirm pacman-contrib || bad "pacman-contrib could not be installed" \
+            "No se ha podido instalar pacman-contrib"
     fi
-
-    # The PKGBUILD review uses cachyos-pi-scan from the CachyOS Package
-    # Installer. It is a graphical app with its own dependencies, so it is
-    # recommended rather than installed.
-    if ! have_command cachyos-pi-scan && pacman -Si cachyos-packageinstaller &>/dev/null; then
-        print_info "Optional: install the CachyOS Package Installer to review AUR PKGBUILDs before they are built:"
-        print_info "  sudo pacman -S cachyos-packageinstaller"
+    if ! have cachyos-pi-scan && pacman -Si cachyos-packageinstaller > /dev/null 2>&1; then
+        note "To review AUR packages before building them: sudo pacman -S cachyos-packageinstaller" \
+            "Para revisar los paquetes del AUR antes de compilarlos: sudo pacman -S cachyos-packageinstaller"
     fi
 }
 
-# Install files
-install_files() {
-    print_info "Installing updatelite..."
+# Leaves the binary of this version in $1. Fails when there is none, or when it is not whole.
+download() {
+    [[ $(uname -m) == x86_64 ]] && have curl && have sha256sum || return 1
+    local from
+    from=$REPO/releases/download/v$(version)
+    curl -fsSL --max-time 120 -o "$1/$ASSET" "$from/$ASSET" 2> /dev/null || return 1
+    curl -fsSL --max-time 30 -o "$1/$ASSET.sha256" "$from/$ASSET.sha256" 2> /dev/null || return 1
+    if ! (cd "$1" && sha256sum --quiet --check "$ASSET.sha256") > /dev/null 2>&1; then
+        bad "The download does not match its SHA-256, so it is not used" \
+            "La descarga no coincide con su SHA-256, así que no se usa"
+        return 1
+    fi
+    mv "$1/$ASSET" "$1/updatelite"
+}
 
-    # Create directories
-    mkdir -p "$INSTALL_BIN"
-    mkdir -p "$INSTALL_LIB"
-    mkdir -p "$CONFIG_DIR"
+build() {
+    if ! have cargo; then
+        bad "Rust is missing: sudo pacman -S rust" "Falta Rust: sudo pacman -S rust"
+        return 1
+    fi
+    export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/cargo-target/updatelite}
+    cargo build --release --locked
+    cp "$CARGO_TARGET_DIR/release/updatelite" "$1/updatelite"
+}
 
-    # Copy main script
-    cp "$SCRIPT_DIR/updatelite" "$INSTALL_BIN/updatelite"
-    chmod +x "$INSTALL_BIN/updatelite"
-    print_success "Installed: $INSTALL_BIN/updatelite"
-
-    # Copy library files
-    cp "$SCRIPT_DIR/lib/"*.sh "$INSTALL_LIB/"
-    print_success "Installed: $INSTALL_LIB/"
-
-    # Copy shell integration files
-    local install_shell="$HOME/.local/share/updatelite/shell-integration"
-    mkdir -p "$install_shell"
-    cp "$SCRIPT_DIR/shell-integration/"* "$install_shell/"
-    print_success "Installed: $install_shell/"
-
-    # Copy example config if no config exists
-    if [[ ! -f "$CONFIG_DIR/config" ]]; then
-        if [[ -f "$SCRIPT_DIR/config/updatelite.conf.example" ]]; then
-            cp "$SCRIPT_DIR/config/updatelite.conf.example" "$CONFIG_DIR/config"
-            print_success "Created: $CONFIG_DIR/config"
-        fi
-    else
-        print_warning "Config exists, not overwriting: $CONFIG_DIR/config"
+# The version in Bash stays at hand as updatelite-bash: its library is where it was. Its fish
+# integration goes, because it is a function with the name of the command.
+set_bash_version_aside() {
+    if [[ -f $BIN/updatelite ]] && [[ $(head -c 2 "$BIN/updatelite") == '#!' ]]; then
+        mv "$BIN/updatelite" "$BIN/updatelite-bash"
+        note "The version in Bash is now updatelite-bash" "La versión en Bash ahora es updatelite-bash"
+    fi
+    local old=$CONFIG/fish/conf.d/updatelite.fish
+    if [[ -f $old ]] && grep -q 'fish shell integration' "$old"; then
+        rm "$old"
     fi
 }
 
-# Detect the user's shell: the login shell in the user database, which is the
-# one the user chose. $SHELL is only the fallback: nested sessions, terminal
-# emulators and tool sandboxes leave it naming another shell, and trusting it
-# first set up zsh for a fish user.
-detect_shell() {
-    local shell_path=""
-
-    shell_path=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7) || shell_path=""
-    if [[ -z "$shell_path" ]]; then
-        shell_path="${SHELL:-}"
-    fi
-
-    basename "${shell_path:-sh}"
+install_completions() {
+    local to
+    for to in "fish $DATA/fish/vendor_completions.d/updatelite.fish" "bash $DATA/bash-completion/completions/updatelite" \
+        "zsh $DATA/zsh/site-functions/_updatelite"; do
+        mkdir -p "$(dirname "${to#* }")"
+        "$BIN/updatelite" completions "${to%% *}" > "${to#* }"
+    done
 }
 
-# Setup shell integration
-setup_shell() {
-    local current_shell
-    current_shell=$(detect_shell)
-
-    print_info "Detected shell: $current_shell"
-
-    # Check if ~/.local/bin is in PATH
-    if [[ ":$PATH:" != *":$INSTALL_BIN:"* ]]; then
-        print_warning "$INSTALL_BIN is not in PATH"
-
-        case "$current_shell" in
-            fish)
-                print_info "Add to ~/.config/fish/config.fish:"
-                echo -e "  ${CYAN}fish_add_path $INSTALL_BIN${RESET}"
-                ;;
-            zsh)
-                print_info "Add to ~/.zshrc:"
-                echo -e "  ${CYAN}export PATH=\"\$HOME/.local/bin:\$PATH\"${RESET}"
-                ;;
-            bash)
-                print_info "Add to ~/.bashrc:"
-                echo -e "  ${CYAN}export PATH=\"\$HOME/.local/bin:\$PATH\"${RESET}"
-                ;;
+main() {
+    local build=false deps=true tmp
+    for a; do
+        case $a in
+            --build) build=true ;;
+            --no-deps) deps=false ;;
+            -h | --help) usage; return ;;
+            *) usage >&2; return 2 ;;
         esac
-    else
-        print_success "$INSTALL_BIN is in PATH"
+    done
+    if ! have pacman; then
+        bad "updateLITE is for Arch Linux and its relatives: there is no pacman here" \
+            "updateLITE es para Arch Linux y sus derivadas: aquí no hay pacman"
+        return 1
     fi
+    if $deps; then install_deps; fi
 
-    # Setup shell-specific integration
-    local install_shell="$HOME/.local/share/updatelite/shell-integration"
-    local fish_conf="$HOME/.config/fish/conf.d"
-
-    # A fish integration installed earlier is kept current whatever the
-    # detected shell, so an upgrade never leaves stale completions behind
-    if [[ "$current_shell" != "fish" && -f "$fish_conf/updatelite.fish" \
-        && -f "$install_shell/updatelite.fish" ]]; then
-        cp "$install_shell/updatelite.fish" "$fish_conf/"
-        print_success "Fish integration updated"
+    tmp=$(mktemp -d)
+    # shellcheck disable=SC2064 # the folder of now, not the one of then
+    trap "rm -rf '$tmp'" EXIT
+    if $build || ! download "$tmp"; then
+        note "Building updateLITE $(version): it takes a minute or two" \
+            "Compilando updateLITE $(version): tarda un minuto o dos"
+        build "$tmp"
     fi
-
-    case "$current_shell" in
-        fish)
-            if [[ -f "$install_shell/updatelite.fish" ]]; then
-                mkdir -p "$fish_conf"
-                cp "$install_shell/updatelite.fish" "$fish_conf/"
-                print_success "Fish integration installed"
-            fi
-            ;;
-        zsh)
-            if [[ -f "$install_shell/updatelite.zsh" ]]; then
-                print_info "To enable zsh integration, add to ~/.zshrc:"
-                echo -e "  ${CYAN}source $install_shell/updatelite.zsh${RESET}"
-            fi
-            ;;
-        bash)
-            if [[ -f "$install_shell/updatelite.bash" ]]; then
-                print_info "To enable bash integration, add to ~/.bashrc:"
-                echo -e "  ${CYAN}source $install_shell/updatelite.bash${RESET}"
-            fi
-            ;;
+    set_bash_version_aside
+    install -Dm755 "$tmp/updatelite" "$BIN/updatelite"
+    install_completions
+    good "$("$BIN/updatelite" --version) installed in ~/.local/bin" "$("$BIN/updatelite" --version) instalado en ~/.local/bin"
+    case :$PATH: in
+        *":$BIN:"*) ;;
+        *) bad "$BIN is not in your PATH: add it to type just updatelite" \
+            "$BIN no está en tu PATH: añádelo para escribir solo updatelite" ;;
     esac
 }
 
-# Verify installation
-verify_install() {
-    print_info "Verifying installation..."
-
-    if [[ -x "$INSTALL_BIN/updatelite" ]]; then
-        print_success "updatelite is installed and executable"
-
-        # Try to run version check. Capture the full output and take the
-        # first line in-shell: piping to head -1 makes updatelite die with
-        # SIGPIPE, which pipefail+errexit turns into a silent installer abort.
-        local version=""
-        version=$("$INSTALL_BIN/updatelite" --version 2>/dev/null) || version=""
-        if [[ -n "$version" ]]; then
-            print_success "Version: ${version%%$'\n'*}"
-        fi
-    else
-        print_error "Installation verification failed"
-        exit 1
-    fi
-}
-
-# Main
-main() {
-    print_header
-
-    check_requirements
-    echo ""
-
-    install_deps
-    echo ""
-
-    install_files
-    echo ""
-
-    setup_shell
-    echo ""
-
-    verify_install
-    echo ""
-
-    echo -e "${GREEN}${BOLD}Installation complete!${RESET}"
-    echo ""
-    echo "Usage:"
-    echo -e "  ${CYAN}updatelite${RESET}           Run system maintenance"
-    echo -e "  ${CYAN}updatelite --help${RESET}    Show all options"
-    echo ""
-}
-
-# Run only when executed, so the tests can source the functions
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-    main "$@"
-fi
+main "$@"
