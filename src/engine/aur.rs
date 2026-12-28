@@ -85,11 +85,11 @@ fn decide(sys: &Sys, cfg: &Config, p: &Pending, base: &str, review: bool, retry:
     if let Some((why, date)) = aurbuild::failed_before(sys, &p.name, &p.new) {
         let (why, date) = (aurbuild::said(&why), i18n::date(date));
         if !retry {
-            item.hold = Some(t!("{why} on {date}", "{why} el {date}"));
+            item.hold = Some(format!("{why} ({date})"));
             item.can_force = true;
             return item;
         }
-        item.note = Some(t!("trying again: {why} on {date}", "nuevo intento: {why} el {date}"));
+        item.note = Some(t!("trying again: {why} ({date})", "nuevo intento: {why} ({date})"));
     }
     item.selected = true;
     if review {

@@ -22,6 +22,11 @@ pub fn headline(r: &Report) -> (String, bool) {
     }
     (
         match r.updated() {
+            0 if !r.held.is_empty() => {
+                let n =
+                    count(r.held.len(), &tr!("package held back", "paquete retenido"), &tr!("packages held back", "paquetes retenidos"));
+                tr!("Nothing to update, and {n} ({time})", "Nada que actualizar, y {n} ({time})")
+            }
             0 => tr!("Everything was already up to date ({time})", "Todo estaba ya al día ({time})"),
             n => {
                 let n = count(n, &tr!("update", "actualización"), &tr!("updates", "actualizaciones"));
@@ -48,7 +53,7 @@ fn title(out: &mut Vec<Line<'static>>, text: String) {
 fn essence(r: &Report, room: usize) -> (Vec<Line<'static>>, Vec<String>) {
     let mut out: Vec<Line> = Vec::new();
     let (text, good) = headline(r);
-    let (dot, loud) = if good { (theme::CYAN, theme::neon_cyan()) } else { (theme::PINK, theme::neon_pink()) };
+    let (dot, loud) = if good { (theme::CYAN, theme::neon_cyan()) } else { (theme::PINK, theme::loud_pink()) };
     for (i, l) in wrap(&text, room.saturating_sub(2)).into_iter().enumerate() {
         out.push(Line::from(vec![t(if i == 0 { "● " } else { "  " }, dot), b(l, loud)]));
     }
@@ -58,11 +63,18 @@ fn essence(r: &Report, room: usize) -> (Vec<Line<'static>>, Vec<String>) {
         say(&mut out, room, theme::PINK, &format!("{p}: {why}"));
     }
     // What pacman's failure held up is part of the failure.
+    let mut skipped: Vec<(&str, Vec<String>)> = Vec::new();
     for (p, s) in &r.phases {
         if let Status::Skipped(why) = s {
-            let p = p.name();
-            say(&mut out, room, theme::MUTED, &tr!("{p}: not done, {why}", "{p}: sin hacer, {why}"));
+            match skipped.last_mut().filter(|x| x.0 == why) {
+                Some((_, all)) => all.push(p.name()),
+                None => skipped.push((why, vec![p.name()])),
+            }
         }
+    }
+    for (why, p) in skipped {
+        let p = p.join(", ");
+        say(&mut out, room, theme::MUTED, &tr!("{p}: not done, {why}", "{p}: sin hacer, {why}"));
     }
 
     let mut need = Vec::new();

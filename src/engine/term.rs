@@ -9,6 +9,8 @@ use std::collections::{BTreeSet, VecDeque};
 /// Lines kept to look back at. A compile prints many thousands.
 const KEEP: usize = 6000;
 const WIDEST: usize = 2000;
+/// Lines that can wait to go to the log file.
+const WAITING: usize = 200;
 
 #[derive(Default)]
 enum Mode {
@@ -29,8 +31,9 @@ pub struct Term {
     mode: Mode,
     partial: Vec<u8>,
     changed: BTreeSet<usize>,
-    /// Lines the cursor has left by a line feed, for the log file.
-    left: Vec<String>,
+    /// Lines the cursor has left by a line feed, and how many of them went to the log file.
+    reached: usize,
+    written: usize,
 }
 
 impl Term {
@@ -98,8 +101,8 @@ impl Term {
             '\u{1b}' => self.mode = Mode::Escape,
             '\r' => self.col = 0,
             '\n' => {
-                self.left.push(self.line(self.row));
                 self.go_to(self.row + 1);
+                self.reached = self.reached.max(self.row);
             }
             '\t' => self.col = (self.col / 8 + 1) * 8,
             '\u{8}' => self.col = self.col.saturating_sub(1),
@@ -187,8 +190,24 @@ impl Term {
         std::mem::take(&mut self.changed).into_iter().map(|r| (r, self.line(r))).collect()
     }
 
+    /// Lines that are finished, for the log file, each one only once. pacman's downloads are
+    /// indented and it goes back to them until something else comes after, so they wait.
     pub fn left(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.left)
+        let ends = |r: &usize| !matches!(self.line(*r).chars().next(), None | Some(' '));
+        let done = (self.written..self.reached).rev().find(ends).map_or(self.written, |r| r + 1);
+        self.write_up_to(done.max(self.reached.saturating_sub(WAITING)))
+    }
+
+    /// What `left` has not given yet, once there is nothing more to come.
+    pub fn rest(&mut self) -> Vec<String> {
+        let last = (self.written..self.len()).rev().find(|r| !self.line(*r).is_empty()).map_or(self.written, |r| r + 1);
+        self.write_up_to(last)
+    }
+
+    fn write_up_to(&mut self, end: usize) -> Vec<String> {
+        let from = self.written;
+        self.written = from.max(end);
+        (from..self.written).map(|r| self.line(r)).collect()
     }
 
     /// How many lines there have been in all.
@@ -249,6 +268,20 @@ mod tests {
         assert_eq!(t.left(), ["one"]);
         t.feed(b"!");
         assert_eq!((t.changes(), t.above(5)), (vec![(1, "two!".into())], vec!["one".into()]));
+    }
+
+    /// The log of the first real upgrade said that every download had stayed at 0%.
+    #[test]
+    fn downloads_are_written_when_they_end() {
+        let mut t = Term::new();
+        t.feed(b":: Retrieving packages...\r\n one-1-1-any  0%\r\n Total (0/1)  0%\r\n");
+        assert_eq!(t.left(), [":: Retrieving packages..."]);
+        t.feed(b"\x1b[2F one-1-1-any  100%\r\x1b[1E Total (1/1)  100%\r\x1b[1E");
+        assert!(t.left().is_empty());
+        t.feed(b"(1/1) checking keys  100%\r\n");
+        assert_eq!(t.left(), [" one-1-1-any  100%", " Total (1/1)  100%", "(1/1) checking keys  100%"]);
+        t.feed(b"  the end\r\n\r\nno feed");
+        assert_eq!((t.left(), t.rest(), t.rest()), (vec![], vec!["  the end".into(), "".into(), "no feed".into()], vec![]));
     }
 
     #[test]

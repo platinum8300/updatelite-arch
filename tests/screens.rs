@@ -10,6 +10,7 @@ use ratatui::buffer::Buffer;
 use ratatui::style::Color;
 use sample::{Table, ask, checking, ended, preview, proposed, providers, question, table, working};
 use updatelite::engine::news::News;
+use updatelite::engine::pacnew::Line;
 use updatelite::engine::prompts::Answer;
 use updatelite::engine::{Check, Event, Phase, Preview, Status};
 use updatelite::i18n::{Lang, set_here};
@@ -127,7 +128,63 @@ fn what_matters_is_seen_at_80_by_24() {
 }
 
 #[test]
+fn what_the_computer_starts_with_is_not_replaced_lightly() {
+    set_here(Lang::Es);
+    let mut t = proposed();
+    t.app.go(View::Pacnew);
+    press(&mut t.app, "n");
+    assert!(!draw(&mut t.app, 80, 24).1.contains("arrancar"), "pacman.conf is not one of them");
+    key(&mut t.app, KeyCode::Esc);
+    key(&mut t.app, KeyCode::Down);
+    press(&mut t.app, "n");
+    for (w, h) in [(60, 16), (133, 39)] {
+        let (b, text) = draw(&mut t.app, w, h);
+        keeps_purplefly(&b);
+        assert!(text.contains("disco cifrado") && text.contains("Dejarlo para luego"), "{text}");
+    }
+}
+
+#[test]
+fn pink_text_never_fades_and_the_same_reason_is_told_once() {
+    set_here(Lang::En);
+    for clock in (0..5000).step_by(100) {
+        theme::set_clock(clock);
+        let Color::Rgb(r, g, b) = theme::loud_pink() else { panic!() };
+        assert!(r == 0xff && g >= 0x2e && b >= 0x8b, "at {clock} it is {r} {g} {b}");
+    }
+    theme::set_clock(0);
+    let (_, text) = draw(&mut ended(true).app, 140, 40);
+    assert!(text.contains("AUR, Cleanup: not done, because pacman failed"), "{text}");
+    let mut t = ended(false);
+    let r = t.app.report.as_mut().unwrap();
+    (r.repos, r.aur, r.flatpak) = (vec![], vec![], vec![]);
+    let (_, text) = draw(&mut t.app, 140, 40);
+    assert!(text.contains("Nothing to update, and 1 package held back"), "{text}");
+}
+
+#[test]
+fn a_settled_pacnew_is_no_longer_pending_anywhere() {
+    set_here(Lang::En);
+    let mut t = ended(false);
+    assert_eq!(t.app.report.as_ref().unwrap().pacnew, 2);
+    t.app.go(View::Pacnew);
+    assert!(draw(&mut t.app, 120, 32).1.contains("keep mine"));
+    // There is none in this system.
+    t.app.reload_pacnew();
+    assert_eq!(t.app.report.as_ref().unwrap().pacnew, 0);
+    assert!(!draw(&mut t.app, 120, 32).1.contains("keep mine"), "there is nothing to keep");
+}
+
+#[test]
 fn without_colour_only_shapes_remain() {
+    theme::set_clock(5000);
+    let lit = draw(&mut checking().app, 100, 30).1;
+    theme::set_color(false);
+    let dark = draw(&mut checking().app, 100, 30).1;
+    let letters = |s: &str| s.chars().filter(|c| c.is_ascii_hexdigit()).count();
+    assert!(letters(&lit) > letters(&dark) + 20, "the rain would be as bright as the text");
+    theme::set_color(true);
+    theme::set_clock(0);
     let mut b = draw(&mut proposed().app, 100, 30).0;
     without_color(&mut b);
     assert!(b.content().iter().all(|c| c.fg == Color::Reset && c.bg == Color::Reset));
@@ -153,6 +210,30 @@ fn it_starts_by_itself_and_any_key_stops_it() {
     assert_eq!((t.app.countdown, t.app.item_at), (None, 1), "the key also does its job");
     t.app.tick(60.0);
     assert_eq!(t.app.stage, Stage::Preview);
+}
+
+/// The first try on a real computer started an update this way.
+#[test]
+fn checking_again_does_not_bring_the_countdown_back() {
+    let mut t = proposed();
+    key(&mut t.app, KeyCode::Down);
+    t.app.stage = Stage::Checking;
+    let mut t = propose(t, |_| {});
+    assert_eq!((t.app.stage, t.app.countdown), (Stage::Preview, None));
+    t.app.tick(60.0);
+    assert_eq!(t.app.stage, Stage::Preview);
+}
+
+#[test]
+fn long_lines_of_a_pacnew_are_seen_whole() {
+    set_here(Lang::En);
+    let mut t = proposed();
+    t.app.go(View::Pacnew);
+    let file = t.app.preview.pacnew[0].clone();
+    let hooks = |end: &str| format!("HOOKS=({} {end})", "autodetect microcode ".repeat(8));
+    t.app.pacnew.diff = Some((file, Ok(vec![Line::Mine(hooks("sd-encrypt")), Line::New(hooks("resume"))])));
+    let (_, text) = draw(&mut t.app, 120, 40);
+    assert!(text.contains("sd-encrypt") && text.contains("resume"), "{text}");
 }
 
 #[test]

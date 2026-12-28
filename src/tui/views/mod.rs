@@ -83,7 +83,7 @@ fn header(app: &mut App, buf: &mut Buffer, area: Rect) {
         places.push((width(&right), name.chars().count(), *v));
         right.push(match (active, loud && count > 0) {
             (true, _) => b(name, theme::neon_accent()),
-            (false, true) => b(name, theme::neon_pink()),
+            (false, true) => b(name, theme::loud_pink()),
             (false, false) => t(name, theme::MUTED),
         });
         right.push(Span::raw(if i == 3 {
@@ -148,6 +148,7 @@ fn keys(app: &App, buf: &mut Buffer, area: Rect) {
                 ("q", tr!("quit", "salir")),
             ],
         },
+        View::Pacnew if app.preview.pacnew.is_empty() => vec![("Esc", tr!("back", "volver"))],
         View::Pacnew => vec![
             ("↑↓", tr!("choose", "elegir")),
             ("m", tr!("keep mine", "dejar el mío")),

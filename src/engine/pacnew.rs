@@ -28,6 +28,23 @@ pub fn in_use(pending: &Path) -> PathBuf {
     pending.with_extension("")
 }
 
+/// Whether the computer needs this file to start. A default one knows nothing of an encrypted
+/// disk, for instance.
+pub fn boots(in_use: &Path) -> bool {
+    const FILES: [&str; 9] = [
+        "/etc/mkinitcpio.conf",
+        "/etc/mkinitcpio.d",
+        "/etc/dracut.conf",
+        "/etc/fstab",
+        "/etc/crypttab",
+        "/etc/kernel",
+        "/etc/default/grub",
+        "/etc/default/limine",
+        "/boot",
+    ];
+    FILES.iter().any(|f| in_use.starts_with(f))
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Line {
     Same(String),

@@ -57,6 +57,9 @@ pub fn light(buf: &mut Buffer, area: Rect) {
 /// for information.
 pub fn rain(buf: &mut Buffer, area: Rect, seed: u64, density: f64) {
     const GLYPHS: &[u8] = b"0123456789abcdef";
+    if !theme::color() {
+        return;
+    }
     let t = theme::clock();
     for column in 0..area.width {
         let hash = theme::noise(seed.wrapping_add(u64::from(column)));

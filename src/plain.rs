@@ -110,7 +110,7 @@ fn preview(p: &Preview, paper: &Paper) {
             }
         }
     }
-    if p.phases.contains(&Phase::Cleanup) {
+    if p.phases.contains(&Phase::Cleanup) && (!p.orphans.is_empty() || p.waste.cache > 0 || p.waste.user.iter().any(|w| w.1 > 0)) {
         paper.spans(vec![]);
         paper.spans(vec![pieces::b(Phase::Cleanup.name(), LAVENDER)]);
         for o in &p.orphans {
@@ -229,8 +229,7 @@ fn ask(paper: &Paper, q: &Question, patience: Duration) -> Answer {
     options.iter().enumerate().for_each(|(i, o)| paper.spans(vec![pieces::t(format!("  {} ", i + 1), CYAN), pieces::t(o.clone(), TEXT)]));
     let until = Instant::now() + patience;
     loop {
-        print!("› ");
-        let _ = std::io::stdout().flush();
+        let _ = write!(std::io::stdout(), "› ").and_then(|()| std::io::stdout().flush());
         // Waits with a limit: the engine will not wait for ever either.
         let left = until.saturating_duration_since(Instant::now());
         let wait = Timespec { tv_sec: left.as_secs() as i64, tv_nsec: 0 };
@@ -261,16 +260,16 @@ fn password(retry: bool) -> Option<Secret> {
     let stdin = std::io::stdin();
     let before = tcgetattr(&stdin).ok()?;
     if retry {
-        eprintln!("{}", t!("That was not it.", "No es esa."));
+        let _ = writeln!(std::io::stderr(), "{}", t!("That was not it.", "No es esa."));
     }
-    eprint!("{} ", t!("sudo needs your password:", "sudo necesita tu contraseña:"));
+    let _ = write!(std::io::stderr(), "{} ", t!("sudo needs your password:", "sudo necesita tu contraseña:"));
     let mut quiet = before.clone();
     quiet.local_modes.remove(LocalModes::ECHO);
     tcsetattr(&stdin, OptionalActions::Now, &quiet).ok()?;
     let mut line = String::with_capacity(256);
     let read = stdin.lock().read_line(&mut line);
     let _ = tcsetattr(&stdin, OptionalActions::Now, &before);
-    eprintln!();
+    let _ = writeln!(std::io::stderr());
     match read {
         Ok(n) if n > 0 => {
             line.truncate(line.trim_end_matches(['\n', '\r']).len());

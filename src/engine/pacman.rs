@@ -385,13 +385,14 @@ fn transaction(ctx: &mut Ctx, leave: &[String], refresh: bool) -> Ended {
 pub struct Follow {
     phase: Phase,
     targets: Vec<Item>,
-    removing: bool,
+    /// The packages are in place, and what is left are the hooks.
+    after: bool,
     told: bool,
 }
 
 impl Follow {
     pub fn new(phase: Phase) -> Follow {
-        Follow { phase, targets: vec![], removing: false, told: false }
+        Follow { phase, targets: vec![], after: false, told: false }
     }
 
     pub fn line(&mut self, ctx: &Ctx, line: &str) {
@@ -416,7 +417,7 @@ impl Follow {
                 if let Some(text) = stage(&s) {
                     ctx.step(text);
                 }
-                self.removing = false;
+                self.after = s == "Running post-transaction hooks";
             }
             Sign::Downloading { name, percent } if repos => {
                 ctx.package(self.phase, &name, if percent == 100 { Progress::Downloaded } else { Progress::Downloading(percent) })
@@ -434,7 +435,8 @@ impl Follow {
                 }
             }
             Sign::Hook { at, of, what } => {
-                if repos {
+                // The ones that go before, such as the snapshot, say nothing of how far it is.
+                if repos && self.after {
                     ctx.emit(Event::Advance(0.95 + 0.05 * at as f64 / of.max(1) as f64));
                 }
                 ctx.step(format!("{at}/{of} · {what}"));

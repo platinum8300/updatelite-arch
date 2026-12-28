@@ -177,6 +177,8 @@ pub struct App {
     pub preview: Preview,
     /// When it starts by itself.
     pub countdown: Option<f64>,
+    /// A key has been pressed.
+    pub touched: bool,
     /// The packages are being moved through, and not the phases.
     pub on_items: bool,
     pub phase_at: usize,
@@ -207,10 +209,21 @@ pub struct App {
     pub quit: bool,
     pub code: u8,
     sudo: Sudo,
-    stop: Arc<AtomicBool>,
+    pub stop: Arc<AtomicBool>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
     pub engine: Option<JoinHandle<Option<Report>>>,
+    /// The engine is at work: until it is done, the program cannot end.
+    pub working: Arc<AtomicBool>,
+}
+
+/// Says that the engine is done, also when it breaks.
+struct Working(Arc<AtomicBool>);
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
 }
 
 impl App {
@@ -229,6 +242,7 @@ impl App {
             window: Window::None,
             preview: Preview::default(),
             countdown: None,
+            touched: false,
             on_items: true,
             phase_at: 0,
             item_at: 0,
@@ -257,6 +271,7 @@ impl App {
             tx,
             rx,
             engine: None,
+            working: Arc::default(),
         }
     }
 
@@ -300,7 +315,10 @@ impl App {
         self.stop.store(false, Ordering::Relaxed);
         let (sys, cfg, preview, services) = (self.sys.clone(), self.cfg.clone(), self.preview.clone(), !self.opts.no_services);
         let (tx, stop, lang) = (self.tx.clone(), self.stop.clone(), i18n::lang());
+        self.working.store(true, Ordering::Relaxed);
+        let working = Working(self.working.clone());
         self.engine = Some(std::thread::spawn(move || {
+            let _working = working;
             i18n::set_here(lang);
             run::all(sys, cfg, &preview, services, tx, stop, true)
         }));
@@ -425,9 +443,11 @@ impl App {
         self.stage = Stage::Preview;
         self.phase_at = self.preview.phases.iter().position(|p| !self.preview.items(*p).is_empty()).unwrap_or(0);
         (self.item_at, self.item_first, self.on_items) = (0, 0, true);
-        if self.opts.now && !self.opts.dry {
+        // Whoever has pressed a key is there to press Enter: only the first look, and untouched,
+        // leads to an update by itself.
+        if std::mem::take(&mut self.opts.now) && !self.opts.dry {
             self.start();
-        } else if self.why_wait().is_none() {
+        } else if self.why_wait().is_none() && !self.touched {
             self.countdown = Some(self.time + f64::from(self.cfg.interface.countdown));
         }
     }
@@ -495,6 +515,7 @@ impl App {
     pub fn key(&mut self, k: KeyEvent) {
         let ctrl_c = k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL);
         self.countdown = None;
+        self.touched = true;
         match std::mem::replace(&mut self.window, Window::None) {
             Window::None => {}
             w => {
@@ -742,6 +763,10 @@ impl App {
     /// Looks again at what is pending, after changing something.
     pub fn reload_pacnew(&mut self) {
         self.preview.pacnew = pacnew::pending(&self.sys).unwrap_or_default();
+        // What has just been settled is not left for later in the farewell.
+        if let Some(r) = &mut self.report {
+            r.pacnew = self.preview.pacnew.len();
+        }
         self.pacnew.diff = None;
         self.compare();
     }

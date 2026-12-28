@@ -9,22 +9,26 @@ pub mod views;
 
 use std::cell::RefCell;
 use std::io::Write;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use crossterm::event::{self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, KeyEventKind};
 use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen, SetTitle};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
 
 use crate::config::Config;
 use crate::engine::{Preview, Report};
 use crate::sys::Sys;
+use crate::t;
 use app::{App, Options};
 
 /// 60 frames per second.
@@ -91,8 +95,14 @@ pub fn run(sys: Sys, cfg: Config, opts: Options, notices: Vec<String>) -> Result
         }
     }));
     let mut app = App::new(sys, cfg, opts, notices);
+    watch(closed.clone(), app.stop.clone(), app.working.clone());
     app.look();
-    let shown = enter().and_then(|()| turn(&mut app, &closed));
+    // Not even a broken screen is a reason to end before pacman does.
+    let shown = enter().and_then(|()| {
+        let turn = AssertUnwindSafe(|| turn(&mut app, &closed));
+        catch_unwind(turn)
+            .unwrap_or_else(|_| Err(anyhow!(t!("the interface broke: this is a bug", "la interfaz se ha roto: es un error suyo"))))
+    });
     restore();
     // Whatever happened to the screen, a run that has begun ends its current phase.
     let engine = app.engine.take();
@@ -107,12 +117,69 @@ pub fn run(sys: Sys, cfg: Config, opts: Options, notices: Vec<String>) -> Result
     Ok(Ended { code: code.max(report.as_ref().map_or(0, |r| u8::from(!r.ok()))), report, preview })
 }
 
+/// Ends the program when its terminal is gone, or when it is told to, even if the screen is stuck.
+/// The current phase always ends first.
+fn watch(closed: Arc<AtomicBool>, stop: Arc<AtomicBool>, working: Arc<AtomicBool>) {
+    const PAUSE: Duration = Duration::from_millis(100);
+    std::thread::spawn(move || {
+        while !closed.load(Ordering::Relaxed) {
+            std::thread::sleep(PAUSE);
+        }
+        stop.store(true, Ordering::Relaxed);
+        while working.load(Ordering::Relaxed) {
+            std::thread::sleep(PAUSE);
+        }
+        // The screen normally leaves by itself, long before this.
+        std::thread::sleep(PAUSE * 20);
+        std::process::exit(1);
+    });
+}
+
+/// Takes what is typed until `end`. False when the terminal is gone.
+///
+/// crossterm is only asked when there is something to read, because it never comes back from a
+/// terminal that has been closed: it reads nothing, for ever, with a processor for itself.
+fn listen(app: &mut App, end: Instant) -> Result<bool> {
+    let stdin = rustix::stdio::stdin();
+    loop {
+        let left = end.saturating_duration_since(Instant::now());
+        let mut fds = [PollFd::new(&stdin, PollFlags::IN)];
+        match poll(&mut fds, Some(&Timespec::try_from(left)?)) {
+            Ok(_) | Err(Errno::INTR) => {}
+            Err(e) => return Err(e.into()),
+        }
+        let now = fds[0].revents();
+        if now.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL) {
+            return Ok(false);
+        }
+        let mut read = 0;
+        while now.contains(PollFlags::IN) && event::poll(Duration::ZERO)? {
+            read += 1;
+            match event::read()? {
+                Event::Key(k) if k.kind != KeyEventKind::Release => app.key(k),
+                Event::Mouse(m) => app.mouse(m),
+                Event::Paste(s) => app.paste(&s),
+                _ => {}
+            }
+        }
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(true);
+        }
+        // Half of something: the rest is on its way.
+        if read == 0 && now.contains(PollFlags::IN) {
+            std::thread::sleep(left);
+        }
+    }
+}
+
 fn turn(app: &mut App, closed: &AtomicBool) -> Result<()> {
     let frame = Frame::default();
     let mut term = Terminal::new(CrosstermBackend::new(frame.clone()))?;
     let start = Instant::now();
     let animated = app.cfg.interface.animation;
     let color = app.cfg.interface.color;
+    theme::set_color(color);
     loop {
         let began = Instant::now();
         let ms = (start.elapsed().as_millis() as u64).max(1);
@@ -157,19 +224,9 @@ fn turn(app: &mut App, closed: &AtomicBool) -> Result<()> {
         } else {
             FRAME
         };
-        let end = began + pace;
-        loop {
-            if event::poll(end.saturating_duration_since(Instant::now()))? {
-                match event::read()? {
-                    Event::Key(k) if k.kind != KeyEventKind::Release => app.key(k),
-                    Event::Mouse(m) => app.mouse(m),
-                    Event::Paste(s) => app.paste(&s),
-                    _ => {}
-                }
-            }
-            if Instant::now() >= end {
-                break;
-            }
+        if !listen(app, began + pace)? {
+            closed.store(true, Ordering::Relaxed);
+            return Ok(());
         }
     }
 }

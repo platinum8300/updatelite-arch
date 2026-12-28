@@ -103,15 +103,10 @@ pub fn wrap(s: &str, width: usize) -> Vec<String> {
             if !line.is_empty() && line.width() + 1 + word.width() > width {
                 out.push(std::mem::take(&mut line));
             }
-            while word.width() > width {
-                let mut w = 0;
-                let at = word.char_indices().find(|(_, c)| {
-                    w += c.width().unwrap_or(0);
-                    w > width
-                });
-                let rest = word.split_off(at.map_or(word.len(), |(i, _)| i.max(1)));
-                out.push(word);
-                word = rest;
+            if word.width() > width {
+                let mut parts = chop(&word, width);
+                word = parts.pop().unwrap_or_default();
+                out.extend(parts);
             }
             if !line.is_empty() {
                 line.push(' ');
@@ -119,6 +114,22 @@ pub fn wrap(s: &str, width: usize) -> Vec<String> {
             line.push_str(&word);
         }
         out.push(line);
+    }
+    out
+}
+
+/// Cuts a line in pieces of a width, spaces included: for text where every character counts.
+pub fn chop(s: &str, width: usize) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut used = 0;
+    for c in s.chars() {
+        let w = c.width().unwrap_or(0);
+        if used + w > width.max(1) && used > 0 {
+            out.push(String::new());
+            used = 0;
+        }
+        used += w;
+        out.last_mut().expect("there is always one").push(c);
     }
     out
 }
@@ -184,7 +195,7 @@ pub fn versions(old: &str, new: &str, room: usize) -> Vec<Span<'static>> {
     let rest = half - left.width();
     let (kept, changed) = (cut(&new[..same], rest), &new[same..]);
     let changed = cut(changed, rest.saturating_sub(kept.width()));
-    vec![t(left, MUTED), t(" → ", OUTLINE), t(kept, TEXT), t(changed, CYAN)]
+    vec![t(left, MUTED), t(" → ", MUTED), t(kept, TEXT), t(changed, CYAN)]
 }
 
 /// Moves the first visible row so that the chosen one is seen.

@@ -8,7 +8,7 @@ use ratatui::text::{Line, Span};
 use super::super::app::{Act, App, Window};
 use super::super::pieces::{b, fit, line, t, window, wrap};
 use super::super::theme;
-use crate::engine::pacnew::in_use;
+use crate::engine::pacnew::{self, in_use};
 use crate::engine::prompts::Kind;
 use crate::i18n::{duration, word};
 use crate::t as tr;
@@ -57,7 +57,7 @@ pub fn draw(app: &App, buf: &mut Buffer, area: Rect) {
             );
             let mut y = heads.len() as u16;
             for (i, h) in heads.into_iter().enumerate() {
-                line(buf, inside, i as u16, &Line::from(b(h, theme::neon_pink())));
+                line(buf, inside, i as u16, &Line::from(b(h, theme::loud_pink())));
             }
             y = text(buf, inside, y + 1, said, theme::MUTED) + 1;
             y = choices(buf, inside, y, &options, *at);
@@ -124,9 +124,19 @@ pub fn draw(app: &App, buf: &mut Buffer, area: Rect) {
                     tr!("Keep mine", "Dejar el mío"),
                 ),
             };
-            let lines = wrap(&say, 58.min(area.width as usize - 8));
-            let inside = window(buf, area, 64, lines.len() as u16 + 6, &title);
+            let room = 58.min(area.width as usize - 8);
+            let lines = wrap(&say, room);
+            let danger = matches!(act, Act::Replace) && pacnew::boots(&in_use(f));
+            let danger = danger.then(|| {
+                tr!(
+                    "The computer needs this file to start. If yours has something of your own, such as an encrypted disk, the new one may leave it unable to start. Better edit both.",
+                    "El equipo necesita este fichero para arrancar. Si el tuyo tiene algo propio, como un disco cifrado, con el nuevo puede no arrancar. Mejor edita los dos."
+                )
+            });
+            let danger = danger.map_or(vec![], |d| wrap(&format!("\n{d}"), room));
+            let inside = window(buf, area, 64, (lines.len() + danger.len()) as u16 + 6, &title);
             let y = text(buf, inside, 0, lines, theme::TEXT);
+            let y = if danger.is_empty() { y } else { text(buf, inside, y, danger, theme::PINK_HI) };
             choices(buf, inside, y + 1, &[yes, tr!("Leave it for later", "Dejarlo para luego")], *at);
         }
     }

@@ -42,6 +42,17 @@ pub const MUTED: Color = Color::Rgb(157, 134, 201);
 
 thread_local! {
     static CLOCK_MS: Cell<u64> = const { Cell::new(0) };
+    static COLOR: Cell<bool> = const { Cell::new(true) };
+}
+
+/// Whether there are colours. Without them, decoration as dark as the rain would be as bright as
+/// the text.
+pub fn set_color(on: bool) {
+    COLOR.with(|c| c.set(on));
+}
+
+pub fn color() -> bool {
+    COLOR.with(Cell::get)
 }
 
 pub fn set_clock(ms: u64) {
@@ -121,6 +132,12 @@ pub fn neon_accent() -> Color {
 pub fn neon_pink() -> Color {
     let t = clock();
     tube(dim(PINK, 0.6), PINK_HI, PINK, heartbeat(t, 2.4) * flicker(t, 11))
+}
+
+/// The same beat for text that has to be read: it never goes below the exact pink.
+pub fn loud_pink() -> Color {
+    let t = clock();
+    tube(PINK, PINK_HI, PINK, heartbeat(t, 2.4))
 }
 
 /// For what is working right now.

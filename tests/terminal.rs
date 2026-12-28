@@ -6,9 +6,12 @@ mod world;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use updatelite::engine::pty::spawn;
 use updatelite::history;
 use updatelite::sys::Cmd;
@@ -35,6 +38,8 @@ fn plain(w: &World, args: &[&str]) -> (i32, String, String) {
 struct Seat {
     child: Child,
     screen: Option<File>,
+    reader: Option<std::thread::JoinHandle<()>>,
+    closing: Arc<AtomicBool>,
     output: Receiver<Vec<u8>>,
     seen: String,
 }
@@ -44,17 +49,24 @@ impl Seat {
         let (child, master) = spawn(c).unwrap();
         let screen = File::from(master);
         rustix::termios::tcsetwinsize(&screen, rustix::termios::Winsize { ws_row: 40, ws_col: 120, ws_xpixel: 0, ws_ypixel: 0 }).unwrap();
-        let mut reader = screen.try_clone().unwrap();
+        let mut source = screen.try_clone().unwrap();
         let (tx, output) = channel();
-        std::thread::spawn(move || {
+        let closing = Arc::new(AtomicBool::new(false));
+        let gone = closing.clone();
+        let reader = std::thread::spawn(move || {
             let mut b = [0; 8192];
-            while let Ok(n) = reader.read(&mut b) {
-                if n == 0 || tx.send(b[..n].to_vec()).is_err() {
-                    break;
+            let wait = Timespec { tv_sec: 0, tv_nsec: 20_000_000 };
+            while !gone.load(Ordering::Relaxed) {
+                if poll(&mut [PollFd::new(&source, PollFlags::IN)], Some(&wait)) == Ok(0) {
+                    continue;
+                }
+                match source.read(&mut b) {
+                    Ok(n @ 1..) if tx.send(b[..n].to_vec()).is_ok() => {}
+                    _ => break,
                 }
             }
         });
-        Seat { child, screen: Some(screen), output, seen: String::new() }
+        Seat { child, screen: Some(screen), reader: Some(reader), closing, output, seen: String::new() }
     }
 
     /// Waits until this text has been on the screen. A frame only repaints what changes, so the
@@ -72,6 +84,13 @@ impl Seat {
 
     fn types(&mut self, keys: &str) {
         self.screen.as_ref().unwrap().write_all(keys.as_bytes()).unwrap();
+    }
+
+    /// Closes the window. Nothing keeps the terminal open, so the system hangs it up.
+    fn closes(&mut self) {
+        self.closing.store(true, Ordering::Relaxed);
+        self.reader.take().unwrap().join().unwrap();
+        self.screen = None;
     }
 
     fn ends(&mut self) -> i32 {
@@ -131,6 +150,7 @@ fn a_dry_run_lists_and_changes_nothing() {
     assert!(!out.contains('\x1b'), "no colours in a pipe");
     assert_eq!(w.version("alpha").unwrap(), "1.0-1");
     assert!(!w.calls().contains("-Syu"));
+    assert!(!out.contains("Cleanup"), "there is nothing to clean: {out}");
     w.write("offline", "");
     assert_eq!(plain(&w, &["--dry-run"]).0, 1);
 }
@@ -240,15 +260,24 @@ fn closing_the_terminal_does_not_cut_pacman_short() {
             assert!(Instant::now() < until, "it did not start");
             std::thread::sleep(Duration::from_millis(20));
         }
-        // Closing the last handle is what a terminal does when its window is closed.
-        let pid = rustix::process::Pid::from_child(&s.child);
-        s.screen = None;
-        rustix::process::kill_process(pid, rustix::process::Signal::HUP).unwrap();
+        s.closes();
         s.ends();
         assert_eq!((w.version("alpha").unwrap(), w.version("beta").unwrap()), ("2.0-1".into(), "1.1-1".into()), "plain: {plain}");
         let r = &history::runs(&w.sys)[0];
         assert!(r.stopped && r.repos.len() == 2, "plain: {plain} {r:?}");
         assert_eq!(w.version("tool").unwrap(), "1.0-1", "nothing else is started");
+    }
+}
+
+/// It stayed behind for ever, with a processor for itself.
+#[test]
+fn closing_the_terminal_ends_it_wherever_it_is() {
+    let w = system();
+    for (args, seen) in [(&["--dry-run"][..], "nothing is going to change"), (&["--now"], "Done: 3 updates")] {
+        let mut s = Seat::new(&command(&w, args));
+        s.sees(seen);
+        s.closes();
+        s.ends();
     }
 }
 

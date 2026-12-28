@@ -242,10 +242,10 @@ impl Ctx {
                 }
             }
         }
-        let (_, last) = term.cursor();
-        if !last.is_empty() && !last.contains(MARK) {
-            self.write(&tidy(&last));
+        for l in term.rest().iter().filter(|l| !l.contains(MARK)) {
+            self.write(&tidy(l));
         }
+        let (_, last) = term.cursor();
         self.lines = self.lines.max(base + term.len()) - usize::from(last.is_empty());
         let code = status.or_else(|| child.wait().ok()).and_then(|s| s.code()).unwrap_or(-1);
         Ended { code, lines: term.all() }

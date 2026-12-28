@@ -64,6 +64,10 @@ fn everything_is_updated_and_told() {
     // Each package was seen moving, and what pacman printed is kept.
     let moved = |name: &str, how: &Progress| told.events.iter().any(|e| matches!(e, Event::Package(_, n, h) if n == name && h == how));
     assert!(moved("alpha", &Progress::Done) && moved("tool", &Progress::Building) && moved("tool", &Progress::Done));
+    // The hooks that go before, such as the snapshot, are not the end of the upgrade.
+    let far = told.events.iter().position(|e| matches!(e, Event::Advance(f) if *f > 0.95));
+    let first = told.events.iter().position(|e| matches!(e, Event::Package(_, n, Progress::Working(_) | Progress::Done) if n == "alpha"));
+    assert!(first.is_some() && far > first, "{far:?} {first:?}");
     let log = fs::read_to_string(&r.log).unwrap();
     assert!(log.contains("Starting full system upgrade") && log.contains("Making package: tool-git"), "{log}");
     assert_eq!(history::runs(&w.sys), [r]);

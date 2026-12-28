@@ -217,7 +217,7 @@ cleanup = {}
 news = {}
 
 [pacman]
-# Packages that call for a reboot when they change, and that no automatic answer may remove
+# Packages that call for a restart when they change. A conflict over one of them is always asked
 critical = {}
 # Accept a conflict by itself when it is only a rename: the new package declares that it replaces
 # and provides the installed one. Any other conflict is asked

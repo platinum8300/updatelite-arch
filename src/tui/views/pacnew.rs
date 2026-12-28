@@ -5,7 +5,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 
 use super::super::app::App;
-use super::super::pieces::{cut, line, mark, panel, scroll_to, t, thumb};
+use super::super::pieces::{chop, cut, line, mark, panel, scroll_to, t, thumb};
 use super::super::{neon, theme};
 use crate::engine::pacnew::{Line as Diff, in_use};
 use crate::i18n::count;
@@ -69,17 +69,26 @@ pub fn draw(app: &mut App, buf: &mut Buffer, area: Rect) {
             ]),
         ),
         Ok(l) => {
-            app.pacnew.scroll = app.pacnew.scroll.min(l.len().saturating_sub(inside.height as usize));
-            for (y, d) in l.iter().skip(app.pacnew.scroll).take(inside.height as usize).enumerate() {
-                let l = match d {
-                    Diff::Same(s) => t(format!("  {s}"), theme::MUTED),
-                    Diff::Mine(s) => t(format!("- {s}"), theme::PINK_HI),
-                    Diff::New(s) => t(format!("+ {s}"), theme::CYAN),
-                    Diff::Skip => t("  ···", theme::OUTLINE),
-                };
-                line(buf, inside, y as u16, &Line::from(l));
+            // Whole lines: what changes can be at the very end of one.
+            let room = (inside.width as usize).saturating_sub(3);
+            let rows: Vec<Span> = l
+                .iter()
+                .flat_map(|d| {
+                    let (sign, text, color) = match d {
+                        Diff::Same(s) => (' ', s.as_str(), theme::MUTED),
+                        Diff::Mine(s) => ('-', s.as_str(), theme::PINK_HI),
+                        Diff::New(s) => ('+', s.as_str(), theme::CYAN),
+                        Diff::Skip => (' ', "···", theme::MUTED),
+                    };
+                    let parts = chop(text, room).into_iter().enumerate();
+                    parts.map(move |(i, p)| t(format!("{} {p}", if i == 0 { sign } else { ' ' }), color))
+                })
+                .collect();
+            app.pacnew.scroll = app.pacnew.scroll.min(rows.len().saturating_sub(inside.height as usize));
+            for (y, r) in rows.iter().skip(app.pacnew.scroll).take(inside.height as usize).enumerate() {
+                line(buf, inside, y as u16, &Line::from(r.clone()));
             }
-            thumb(buf, inside, app.pacnew.scroll, l.len());
+            thumb(buf, inside, app.pacnew.scroll, rows.len());
         }
     }
 }

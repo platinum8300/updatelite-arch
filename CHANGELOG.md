@@ -20,7 +20,8 @@ settings of the version in Bash are copied over.
   which gave up the whole upgrade at the first conflict. Real conflicts, new
   signing keys and choices between providers are asked in a window.
 - **`.pacnew` files** can be compared and settled: keep yours, use the new one
-  with a copy of yours, or edit both.
+  with a copy of yours, or edit both. Before replacing a file the computer needs
+  to start, such as `mkinitcpio.conf`, it says what is at stake.
 - **Arch Linux news** published since the last upgrade stop the countdown.
 - **History** of every run, and a search through everything pacman has done.
 - **Snapshots** made by snap-pac are named in the summary, with the way back.
