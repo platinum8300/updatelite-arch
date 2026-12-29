@@ -6,7 +6,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::super::app::{Act, App, Window};
-use super::super::pieces::{b, fit, line, t, window, wrap};
+use super::super::pieces::{b, fit, line, spinner, t, window, wrap};
 use super::super::theme;
 use crate::engine::pacnew::{self, in_use};
 use crate::engine::prompts::Kind;
@@ -89,6 +89,11 @@ pub fn draw(app: &App, buf: &mut Buffer, area: Rect) {
                 )),
             );
         }
+        Window::Trying => {
+            let inside = window(buf, area, 58, 7, &tr!("Password", "Contraseña"));
+            let say = vec![t(spinner(), theme::neon_cyan()), t(tr!(" checking it with sudo", " comprobándola con sudo"), theme::TEXT)];
+            line(buf, inside, 0, &Line::from(say));
+        }
         Window::Leave { at } => {
             let inside = window(buf, area, 62, 9, &tr!("Stop the update?", "¿Parar la actualización?"));
             let y = text(
@@ -126,13 +131,8 @@ pub fn draw(app: &App, buf: &mut Buffer, area: Rect) {
             };
             let room = 58.min(area.width as usize - 8);
             let lines = wrap(&say, room);
-            let danger = matches!(act, Act::Replace) && pacnew::boots(&in_use(f));
-            let danger = danger.then(|| {
-                tr!(
-                    "The computer needs this file to start. If yours has something of your own, such as an encrypted disk, the new one may leave it unable to start. Better edit both.",
-                    "El equipo necesita este fichero para arrancar. Si el tuyo tiene algo propio, como un disco cifrado, con el nuevo puede no arrancar. Mejor edita los dos."
-                )
-            });
+            let diff = app.pacnew.diff.as_ref().and_then(|(_, d)| d.as_deref().ok()).unwrap_or_default();
+            let danger = matches!(act, Act::Replace).then(|| pacnew::stakes(&in_use(f), diff)).flatten();
             let danger = danger.map_or(vec![], |d| wrap(&format!("\n{d}"), room));
             let inside = window(buf, area, 64, (lines.len() + danger.len()) as u16 + 6, &title);
             let y = text(buf, inside, 0, lines, theme::TEXT);

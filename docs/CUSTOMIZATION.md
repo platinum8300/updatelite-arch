@@ -9,15 +9,23 @@ reported, and a file that cannot be read stops updateLITE before it touches anyt
 `pacman`, `aur`, `flatpak`, `firmware`, `cleanup` and `news` turn each part on or off. A part whose
 program is not installed does not show up.
 
+Firmware that is written while the computer starts, such as the BIOS, is listed but never ticked by
+itself: `Space` ticks it.
+
 ## `[pacman]`
 
 | Setting | Default | |
 |---|---|---|
 | `critical` | kernel, systemd, glibc… | Packages that call for a restart when they change. A conflict over one of them is always asked about |
 | `accept_renames` | `true` | Accept a conflict by itself when it is only a change of name: the new package declares that it replaces *and* provides the old one |
+| `prefer_repos` | `false` | When a package came from the AUR and the repositories have it too, change it for theirs, even if it is older or has another name, such as `rustdesk-bin` for `rustdesk`. `chaotic-aur` counts as the AUR |
 | `dep_mismatch_holds` | `[]` | `"package:dependency"` pairs: hold the package back while it pins another version of the dependency |
 | `rank_mirrors` | `true` | On CachyOS, rank the mirrors first when the list is old |
 | `mirrors_max_days` | `10` | How old is old |
+
+With `prefer_repos`, the preview says which package takes the place of which. Two names are taken for
+the same program only when one of the packages declares it. Each change is a transaction of its own:
+if one fails, the package stays as it was and the rest goes on.
 
 Unticking a repository package in the preview is possible, but Arch does not support updating only
 some of them, and the preview says so.
@@ -27,6 +35,7 @@ some of them, and the preview says so.
 | Setting | Default | |
 |---|---|---|
 | `skip` | `[]` | Never updated |
+| `keep` | `[]` | These stay from the AUR even with `prefer_repos` |
 | `review` | `true` | Review every PKGBUILD with `cachyos-pi-scan` before building it |
 | `trust` | `[]` | Reviewed, but never held back |
 

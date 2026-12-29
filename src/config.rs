@@ -34,6 +34,7 @@ pub struct Modules {
 pub struct Pacman {
     pub critical: Vec<String>,
     pub accept_renames: bool,
+    pub prefer_repos: bool,
     pub dep_mismatch_holds: Vec<String>,
     pub rank_mirrors: bool,
     pub mirrors_max_days: u32,
@@ -43,6 +44,7 @@ pub struct Pacman {
 #[serde(default)]
 pub struct Aur {
     pub skip: Vec<String>,
+    pub keep: Vec<String>,
     pub review: bool,
     pub trust: Vec<String>,
 }
@@ -84,13 +86,20 @@ impl Default for Modules {
 impl Default for Pacman {
     fn default() -> Self {
         let critical = "linux linux-cachyos linux-cachyos-bore linux-cachyos-lts linux-zen linux-lts systemd glibc gcc-libs linux-firmware mesa fwupd intel-ucode amd-ucode nvidia nvidia-utils nvidia-open dkms";
-        Pacman { critical: words(critical), accept_renames: true, dep_mismatch_holds: vec![], rank_mirrors: true, mirrors_max_days: 10 }
+        Pacman {
+            critical: words(critical),
+            accept_renames: true,
+            prefer_repos: false,
+            dep_mismatch_holds: vec![],
+            rank_mirrors: true,
+            mirrors_max_days: 10,
+        }
     }
 }
 
 impl Default for Aur {
     fn default() -> Self {
-        Aur { skip: vec![], review: true, trust: vec![] }
+        Aur { skip: vec![], keep: vec![], review: true, trust: vec![] }
     }
 }
 
@@ -222,6 +231,9 @@ critical = {}
 # Accept a conflict by itself when it is only a rename: the new package declares that it replaces
 # and provides the installed one. Any other conflict is asked
 accept_renames = {}
+# When a package came from the AUR and the repositories have it too, change it for theirs, even if it
+# is older or has another name: rustdesk-bin for rustdesk. chaotic-aur counts as the AUR
+prefer_repos = {}
 # "package:dependency" pairs to hold back while the package pins another version of the dependency
 dep_mismatch_holds = {}
 # Rank the mirrors with cachyos-rate-mirrors when the list is older than this many days
@@ -231,6 +243,8 @@ mirrors_max_days = {}
 [aur]
 # Never updated
 skip = {}
+# These stay from the AUR even with prefer_repos
+keep = {}
 # Review every PKGBUILD with cachyos-pi-scan before building it. Dangerous ones are held back
 review = {}
 # Reviewed, but never held back
@@ -272,10 +286,12 @@ color = {}
             m.news,
             list(&p.critical),
             p.accept_renames,
+            p.prefer_repos,
             list(&p.dep_mismatch_holds),
             p.rank_mirrors,
             p.mirrors_max_days,
             list(&a.skip),
+            list(&a.keep),
             a.review,
             list(&a.trust),
             c.orphans,

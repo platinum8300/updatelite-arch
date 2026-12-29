@@ -9,7 +9,9 @@ use std::sync::mpsc::Sender;
 use chrono::Local;
 
 use super::pty::Ctx;
-use super::{Event, Phase, Preview, Report, Status, aur, cleanup, firmware, flatpak, localdb, news, pacman, pacnew, reboot, services};
+use super::{
+    Event, Phase, Preview, Report, Status, aur, cleanup, firmware, flatpak, localdb, news, pacman, pacnew, prefer, reboot, services,
+};
 use crate::config::Config;
 use crate::history;
 use crate::sys::Sys;
@@ -84,9 +86,14 @@ pub fn all(
         ctx.say(&phase.name());
         let result = match phase {
             Phase::Repos => {
-                let leave: Vec<String> = preview.repos.iter().filter(|i| !i.selected).map(|i| i.name.clone()).collect();
-                let x = pacman::upgrade(&mut ctx, &leave, &mut r);
+                let leave: Vec<String> =
+                    preview.repos.iter().filter(|i| !i.selected && i.instead.is_none()).map(|i| i.name.clone()).collect();
+                let more = preview.repos.iter().filter(|i| i.selected && i.instead.is_some()).count();
+                let x = pacman::upgrade(&mut ctx, &leave, more, &mut r);
                 upgraded = x.is_ok();
+                if upgraded {
+                    prefer::run(&mut ctx, &preview.repos, &installed, &mut r);
+                }
                 x
             }
             Phase::Aur => aur::upgrade(&mut ctx, &preview.aur, &installed, &mut r),
@@ -122,7 +129,7 @@ fn look_around(ctx: &Ctx, services_too: bool, r: &mut Report) {
     }
     ctx.step(t!("looking at the kernel in use", "mirando el kernel en uso"));
     let printed = log_of(&r.log);
-    r.reboot = reboot::reasons(&ctx.sys, &ctx.cfg, &printed);
+    r.reboot.extend(reboot::reasons(&ctx.sys, &ctx.cfg, &printed));
     for what in pacman::broken_steps(&printed) {
         r.notes.push(t!(
             "This step failed, look at the log before restarting: {what}",

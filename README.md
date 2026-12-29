@@ -24,6 +24,8 @@ Flatpak and firmware. It checks everything at once, shows what it is going to do
 - **An AUR that is reviewed and keeps going.** Each PKGBUILD goes through `cachyos-pi-scan` before it
   is built, and only the commit that was reviewed is built. What paru cannot build is tried with
   makepkg, and with an older GCC when the compiler crashes.
+- **The repositories first, if you like.** With `prefer_repos`, what came from the AUR gives way to
+  the package of the repositories as soon as they have it.
 - **Cleanup.** Orphans, which you see before they go, old versions in pacman's cache, the journal,
   and forgotten builds and thumbnails.
 - **What is left to do.** Whether a restart is needed and why, services that failed, and `.pacnew`

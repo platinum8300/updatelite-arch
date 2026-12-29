@@ -16,6 +16,12 @@ pub struct Installed {
     pub base: String,
     pub description: String,
     pub size: u64,
+    pub packager: String,
+    pub provides: Vec<String>,
+    /// It has the signature of a repository. What is built here has none.
+    pub signed: bool,
+    /// It was installed because another package needed it.
+    pub dependency: bool,
 }
 
 fn folder(sys: &Sys) -> PathBuf {
@@ -49,6 +55,13 @@ fn read_desc(text: &str) -> Installed {
             "%BASE%" => p.base = value(),
             "%DESC%" => p.description = value(),
             "%SIZE%" => p.size = value().parse().unwrap_or(0),
+            "%PACKAGER%" => p.packager = value(),
+            "%REASON%" => p.dependency = value() == "1",
+            "%VALIDATION%" => p.signed = lines.by_ref().take_while(|l| !l.is_empty()).any(|l| l == "pgp"),
+            "%PROVIDES%" => {
+                let names = lines.by_ref().take_while(|l| !l.is_empty());
+                p.provides = names.map(|l| l.split(['<', '>', '=']).next().unwrap_or("").into()).collect();
+            }
             _ => {}
         }
     }
@@ -139,7 +152,8 @@ mod tests {
                 version: "1.2-1".into(),
                 base: "surge-cli".into(),
                 description: "A thing".into(),
-                size: 2048
+                size: 2048,
+                ..Installed::default()
             }
         );
         assert_eq!(read_desc("%NAME%\nx\n").base, "x");

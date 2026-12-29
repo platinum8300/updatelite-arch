@@ -132,15 +132,21 @@ fn what_the_computer_starts_with_is_not_replaced_lightly() {
     set_here(Lang::Es);
     let mut t = proposed();
     t.app.go(View::Pacnew);
-    press(&mut t.app, "n");
-    assert!(!draw(&mut t.app, 80, 24).1.contains("arrancar"), "pacman.conf is not one of them");
-    key(&mut t.app, KeyCode::Esc);
-    key(&mut t.app, KeyCode::Down);
-    press(&mut t.app, "n");
-    for (w, h) in [(60, 16), (133, 39)] {
-        let (b, text) = draw(&mut t.app, w, h);
-        keeps_purplefly(&b);
-        assert!(text.contains("disco cifrado") && text.contains("Dejarlo para luego"), "{text}");
+    let mine = |l: &[&str]| l.iter().map(|s| Line::Mine((*s).into())).collect::<Vec<_>>();
+    let repos = mine(&["[cachyos-v3]", "[cachyos-core-v3]", "[cachyos-extra-v3]", "[cachyos]", "[multilib]", "[chaotic-aur]"]);
+    let hooks = mine(&["HOOKS=(base systemd kms block keyboard sd-vconsole plymouth sd-encrypt filesystems)"]);
+    for (file, diff, says) in [(0, repos, "chaotic-aur"), (1, hooks, "sd-encrypt")] {
+        let name: std::path::PathBuf = ["/etc/pacman.conf.pacnew", "/etc/mkinitcpio.conf.pacnew"][file].into();
+        t.app.preview.pacnew[file] = name.clone();
+        t.app.pacnew.at = file;
+        t.app.pacnew.diff = Some((name, Ok(diff)));
+        press(&mut t.app, "n");
+        for (w, h) in [(60, 16), (80, 24), (133, 39)] {
+            let (b, text) = draw(&mut t.app, w, h);
+            keeps_purplefly(&b);
+            assert!(text.contains(says) && text.contains("Dejarlo para luego"), "{w}x{h}\n{text}");
+        }
+        key(&mut t.app, KeyCode::Esc);
     }
 }
 
@@ -354,6 +360,14 @@ fn the_password_is_never_on_screen() {
     assert!(!text.contains("sesame") && text.contains("••••••"));
     press(&mut t.app, "\n");
     assert!(rx.try_recv().unwrap().is_some());
+
+    // While sudo thinks, what is typed is not an order.
+    let place = t.app.view;
+    press(&mut t.app, "q4l\n");
+    assert!(matches!(t.app.window, Window::Trying) && t.app.view == place && !t.app.log_open && !t.app.stopping());
+    assert!(draw(&mut t.app, 60, 16).1.contains("checking it with sudo"));
+    t.app.event(Event::Phase(Phase::Repos, Status::Running));
+    assert!(matches!(t.app.window, Window::None));
 }
 
 #[test]

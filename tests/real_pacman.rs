@@ -161,3 +161,28 @@ fn a_hook_that_fails_does_not_go_unseen() {
     assert!(r.ok(), "{:?}", r.phases);
     assert!(r.notes.iter().any(|n| n.contains("before restarting: Making the boot image")), "{:?}", r.notes);
 }
+
+#[test]
+fn an_aur_build_gives_way_to_the_repositories() {
+    let Some(mut w) = world() else { return };
+    let root = w.sys.root.display().to_string();
+    let (repo, here, pacman) = (format!("{root}/repo2"), format!("{root}/here"), format!("{root}/bin/pacman"));
+    sh(MAKE, &[&here, "desk-bin", "1.5-2", "provides=desk", "conflict=desk"]);
+    sh(MAKE, &[&here, "lib", "3.0-1"]);
+    sh(MAKE, &[&repo, "desk", "1.4-1"]);
+    sh(MAKE, &[&repo, "lib", "2.0-1"]);
+    sh("cd \"$1\" && repo-add -q box.db.tar.gz ./desk-*.zst ./lib-*.zst && touch -d '+2 minutes' box.db*", &[&repo]);
+    sh("\"$1\" -U --noconfirm \"$2\"/lib-*.zst && \"$1\" -U --noconfirm --asdeps \"$2\"/desk-bin-*.zst", &[&pacman, &here]);
+
+    w.cfg.pacman.prefer_repos = true;
+    w.cfg.cleanup.orphans = false;
+    w.answer = Some(|_| Answer::Yes);
+    let (r, told) = w.go(&w.look());
+    let r = r.unwrap();
+    assert!(r.ok() && r.held.is_empty(), "{:?} {:?}\n{}", r.phases, r.held, told.log.join("\n"));
+    assert_eq!((w.version("desk").unwrap(), w.version("lib").unwrap(), w.version("desk-bin")), ("1.4-1".into(), "2.0-1".into(), None));
+    // The only question was the other one.
+    assert_eq!(told.asked.len(), 1);
+    assert!(updatelite::engine::localdb::installed(&w.sys)["desk"].dependency);
+    assert!(w.look().repos.is_empty());
+}

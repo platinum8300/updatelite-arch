@@ -28,10 +28,35 @@ pub fn in_use(pending: &Path) -> PathBuf {
     pending.with_extension("")
 }
 
-/// Whether the computer needs this file to start. A default one knows nothing of an encrypted
-/// disk, for instance.
-pub fn boots(in_use: &Path) -> bool {
-    const FILES: [&str; 9] = [
+#[derive(Clone, Debug, PartialEq)]
+pub enum Line {
+    Same(String),
+    /// Only in the file in use.
+    Mine(String),
+    /// Only in the new one.
+    New(String),
+    Skip,
+}
+
+/// What would stop working with the new file in the place of the user's, when it can be told.
+pub fn stakes(in_use: &Path, diff: &[Line]) -> Option<String> {
+    // What a kind of line names in the user's file and not in the new one.
+    let lost = |names: fn(&str) -> Vec<String>| -> Vec<String> {
+        let new: Vec<String> = diff.iter().filter_map(|l| if let Line::New(s) = l { Some(names(s)) } else { None }).flatten().collect();
+        let mine = diff.iter().filter_map(|l| if let Line::Mine(s) = l { Some(names(s)) } else { None }).flatten();
+        mine.filter(|x| !new.contains(x)).collect()
+    };
+    if in_use.file_name().is_some_and(|n| n == "pacman.conf") {
+        let repos = lost(|s| s.trim().strip_prefix('[').and_then(|s| s.strip_suffix(']')).map(Into::into).into_iter().collect());
+        let list = repos.join(", ");
+        return (!repos.is_empty()).then(|| {
+            t!(
+                "The new one does not have these repositories: {list}. What you installed from them would no longer be updated. Better edit both.",
+                "El nuevo no tiene estos repositorios: {list}. Lo que instalaste desde ellos dejaría de actualizarse. Mejor edita los dos."
+            )
+        });
+    }
+    const BOOT: [&str; 9] = [
         "/etc/mkinitcpio.conf",
         "/etc/mkinitcpio.d",
         "/etc/dracut.conf",
@@ -42,17 +67,30 @@ pub fn boots(in_use: &Path) -> bool {
         "/etc/default/limine",
         "/boot",
     ];
-    FILES.iter().any(|f| in_use.starts_with(f))
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Line {
-    Same(String),
-    /// Only in the file in use.
-    Mine(String),
-    /// Only in the new one.
-    New(String),
-    Skip,
+    if !BOOT.iter().any(|f| in_use.starts_with(f)) {
+        return None;
+    }
+    let hooks = lost(|s| {
+        let list = s.strip_prefix("HOOKS=(").and_then(|s| s.split(')').next()).unwrap_or("");
+        list.split_whitespace().map(Into::into).collect()
+    });
+    let list = hooks.join(", ");
+    Some(if hooks.iter().any(|h| h == "encrypt" || h == "sd-encrypt") {
+        t!(
+            "Yours opens an encrypted disk and the new one does not: with it, the computer would not start. It lacks {list}. Edit both.",
+            "El tuyo abre un disco cifrado y el nuevo no: con él, el equipo no arrancaría. Le falta {list}. Edita los dos."
+        )
+    } else if !hooks.is_empty() {
+        t!(
+            "The computer needs this file to start, and the new one lacks {list}. Better edit both.",
+            "El equipo necesita este fichero para arrancar, y al nuevo le falta {list}. Mejor edita los dos."
+        )
+    } else {
+        t!(
+            "The computer needs this file to start. If yours has something of your own, the new one may leave it unable to start. Better edit both.",
+            "El equipo necesita este fichero para arrancar. Si el tuyo tiene algo propio, con el nuevo puede no arrancar. Mejor edita los dos."
+        )
+    })
 }
 
 /// The differences, with three lines around each one. Both files are read as they are, and through
@@ -177,5 +215,23 @@ mod tests {
     fn far_apart_changes_are_separated() {
         let l = read_diff("--- a\n+++ b\n@@ -1,1 +1,1 @@\n-a\n+b\n@@ -90,1 +90,1 @@\n-c\n\\ No newline at end of file\n+\td\n");
         assert_eq!(l, [Line::Mine("a".into()), Line::New("b".into()), Line::Skip, Line::Mine("c".into()), Line::New("    d".into())]);
+    }
+
+    #[test]
+    fn says_what_would_be_lost() {
+        let d = |s: &str| {
+            let line = |l: &str| if let Some(l) = l.strip_prefix('-') { Line::Mine(l.into()) } else { Line::New(l[1..].into()) };
+            s.lines().map(line).collect::<Vec<_>>()
+        };
+        let say = |f: &str, s: &str| stakes(Path::new(f), &d(s));
+        let conf = "-[cachyos]\n-Include = x\n-[multilib]\n+#[multilib]\n-[extra]\n+[extra]";
+        assert!(say("/etc/pacman.conf", conf).unwrap().contains("repositories: cachyos, multilib. "));
+        assert_eq!(say("/etc/pacman.conf", "-Color\n+#Color"), None);
+        let hooks = "-HOOKS=(base plymouth sd-encrypt fsck)\n+HOOKS=(base fsck)\n-#    HOOKS=(old)";
+        let text = say("/etc/mkinitcpio.conf", hooks).unwrap();
+        assert!(text.contains("would not start") && text.contains("plymouth, sd-encrypt"), "{text}");
+        assert!(say("/etc/mkinitcpio.conf", "-HOOKS=(base plymouth)\n+HOOKS=(base)").unwrap().contains("lacks plymouth"));
+        assert!(say("/etc/fstab", "-a\n+b").unwrap().contains("something of your own"));
+        assert_eq!(say("/etc/locale.gen", "-a\n+b"), None);
     }
 }

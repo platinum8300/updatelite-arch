@@ -234,6 +234,84 @@ fn without_a_network_it_says_so_and_does_not_guess() {
     assert!(problem(Check::News).is_some());
 }
 
+// ── The repositories before the AUR ────────────────────────────────────────
+
+/// `desk-bin` and `player` came from the AUR, and `lib` was built here ahead of the repositories.
+fn mixed_up() -> World {
+    let mut w = full();
+    w.cfg.pacman.prefer_repos = true;
+    let desc = |name: &str, version: &str, rest: &str| {
+        let text = format!("%NAME%\n{name}\n\n%VERSION%\n{version}\n\n%BASE%\n{name}\n\n%DESC%\nx\n\n{rest}");
+        w.write(&format!("var/lib/pacman/local/{name}-{version}/desc"), &text);
+    };
+    let signed = "%VALIDATION%\nsha256\npgp\n\n";
+    desc("desk-bin", "1.5-2", "%REASON%\n1\n\n%VALIDATION%\nnone\n\n%PROVIDES%\ndesk=1.5\n\n");
+    desc("player", "1.0-1", &format!("%PACKAGER%\nBuilder\n\n{signed}"));
+    desc("lib", "3.0-1", "%VALIDATION%\nnone\n\n");
+    // Ahead of a mirror that is late, a name that only looks like the same, and one to keep.
+    desc("fresh", "9.0-1", &format!("%PACKAGER%\nArch\n\n{signed}"));
+    desc("other-bin", "1.0-1", "%VALIDATION%\nnone\n\n");
+    desc("mine-git", "1.0-1", "%VALIDATION%\nnone\n\n%PROVIDES%\nmine\n\n");
+    w.write(
+        "more",
+        "desk 1.4-1 box desk-bin\nplayer-bin 1.1-1 box player\nlib 2.0-1 box\nfresh 8.0-1 box\nother 1.0-1 box\nmine 1.0-1 box\nplayer 1.0-1 chaotic-aur\nfresh 9.0-1 chaotic-aur\n",
+    );
+    w.write("info/player-bin", "Name            : player-bin\nProvides        : player=1.1\nDownload Size   : 1.50 MiB\n");
+    w.write("info/fresh", "Name            : fresh\nPackager        : Builder\n");
+    w.cfg.aur.keep = vec!["mine-git".into()];
+    w
+}
+
+#[test]
+fn what_the_repositories_have_does_not_stay_from_the_aur() {
+    let w = mixed_up();
+    let p = w.look();
+    let own: Vec<_> = p.repos.iter().filter_map(|i| Some((i.instead.as_deref()?, i.name.as_str(), i.new.as_str()))).collect();
+    assert_eq!(own, [("desk-bin", "desk", "1.4-1"), ("lib", "lib", "2.0-1"), ("player", "player-bin", "1.1-1")]);
+    assert_eq!(p.repos.iter().find(|i| i.name == "player-bin").unwrap().size, Some(1024 * 1024 * 3 / 2));
+    assert!(p.notices.iter().any(|n| n.contains("desk-bin → desk")), "{:?}", p.notices);
+
+    let (r, told) = w.go(&p);
+    let r = r.unwrap();
+    let repos = told.events.iter().take_while(|e| !matches!(e, Event::Phase(Phase::Aur, _)));
+    let advance: Vec<f64> = repos.filter_map(|e| if let Event::Advance(f) = e { Some(*f) } else { None }).collect();
+    assert!(advance.iter().all(|f| *f <= 0.26), "the upgrade is one of the four transactions: {advance:?}");
+    assert!(r.ok() && told.asked.is_empty(), "nobody is asked about what was already in the preview: {:?}", r.phases);
+    assert_eq!((w.version("desk").unwrap(), w.version("lib").unwrap()), ("1.4-1".into(), "2.0-1".into()));
+    assert!(w.version("desk-bin").is_none() && w.version("player").is_none() && w.version("mine-git").is_some());
+    assert!(names(&r.removed).contains(&"desk-bin") && names(&r.repos).contains(&"desk"));
+    // What was there because another package needed it still is.
+    let calls = w.calls();
+    assert!(calls.contains("-S --color never --asdeps box/desk") && calls.contains("-S --color never box/player-bin"), "{calls}");
+    assert!(w.look().repos.iter().all(|i| i.instead.is_none()));
+}
+
+#[test]
+fn a_change_that_fails_does_not_spoil_the_upgrade() {
+    let w = mixed_up();
+    w.write("breaks-desk", "");
+    let r = w.run();
+    assert!(r.ok(), "{:?}", r.phases);
+    assert_eq!((w.version("alpha").unwrap(), w.version("desk-bin")), ("2.0-1".into(), Some("1.5-2".into())));
+    assert!(r.held.iter().any(|(n, why)| n == "desk-bin" && why.contains("Files on disk")), "{:?}", r.held);
+}
+
+#[test]
+fn the_aur_stays_unless_it_is_asked_for() {
+    let mut w = mixed_up();
+    w.cfg.pacman.prefer_repos = false;
+    assert!(w.look().repos.iter().all(|i| i.instead.is_none()));
+    // Unticking one is not a partial upgrade, and the AUR does not build what is going to change.
+    w.cfg.pacman.prefer_repos = true;
+    w.write("aur", "desk-bin 9.0-1 desk-bin\n");
+    let mut p = w.look();
+    assert!(p.aur.iter().all(|i| i.name != "desk-bin"));
+    p.repos.iter_mut().filter(|i| i.instead.is_some()).for_each(|i| i.selected = false);
+    assert!(!p.is_partial());
+    w.go(&p);
+    assert!(w.version("desk-bin").is_some() && w.version("alpha").unwrap() == "2.0-1");
+}
+
 // ── Questions ──────────────────────────────────────────────────────────────
 
 #[test]
@@ -440,6 +518,24 @@ fn firmware_that_fails_is_not_an_update() {
     fs::remove_file(w.at("firmware-breaks")).unwrap();
     assert_eq!(names(&w.run().firmware), ["Dock"]);
     assert!(!w.calls().contains("--force"));
+}
+
+#[test]
+fn the_bios_waits_for_the_user() {
+    let w = World::new();
+    w.write(
+        "firmware",
+        r#"{"Devices":[{"Name":"BIOS","DeviceId":"b1","Version":"1","Flags":["internal","needs-reboot"],"Releases":[{"Version":"2"}]}]}"#,
+    );
+    let mut p = w.look();
+    assert!(p.updates() == 0 && p.notices.iter().any(|n| n.contains("BIOS 2")), "{:?}", p.notices);
+    assert!(w.go(&p).0.unwrap().firmware.is_empty() && !w.calls().contains("fwupdmgr update"));
+    p.firmware[0].selected = true;
+    let r = w.go(&p).0.unwrap();
+    assert_eq!(names(&r.firmware), ["BIOS"]);
+    assert!(r.reboot.iter().any(|x| x.contains("to write the new firmware (BIOS 2)")), "{:?}", r.reboot);
+    // -y would also accept sending a report of the computer.
+    assert!(w.calls().contains("--no-unreported-check"));
 }
 
 #[test]

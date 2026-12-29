@@ -14,6 +14,7 @@ pub mod localdb;
 pub mod news;
 pub mod pacman;
 pub mod pacnew;
+pub mod prefer;
 pub mod prompts;
 pub mod pty;
 pub mod reboot;
@@ -116,6 +117,11 @@ pub struct Item {
     pub note: Option<String>,
     /// The AUR commit that was reviewed.
     pub commit: Option<String>,
+    /// The installed package that goes away for this one, which came from the AUR. It has the same
+    /// name when only the version changes.
+    pub instead: Option<String>,
+    /// It is written while the computer starts, so it is never ticked by itself.
+    pub restart: bool,
 }
 
 impl Item {
@@ -206,7 +212,7 @@ impl Preview {
 
     /// The user left repository packages out, which Arch does not support.
     pub fn is_partial(&self) -> bool {
-        !self.off.contains(&Phase::Repos) && self.repos.iter().any(|i| !i.selected && i.hold.is_none())
+        !self.off.contains(&Phase::Repos) && self.repos.iter().any(|i| !i.selected && i.hold.is_none() && i.instead.is_none())
     }
 }
 

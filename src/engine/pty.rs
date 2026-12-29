@@ -53,6 +53,9 @@ pub struct Ctx {
     pub attended: bool,
     /// What the person decided, or nobody did: for the report.
     pub notes: Vec<String>,
+    /// The package that is coming and the one it takes the place of, as the user has seen: that
+    /// conflict is no question.
+    pub change: Option<(String, String)>,
     tx: Sender<Event>,
     /// Lines logged so far.
     lines: usize,
@@ -61,7 +64,7 @@ pub struct Ctx {
 
 impl Ctx {
     pub fn new(sys: Sys, cfg: Config, tx: Sender<Event>, stop: Arc<AtomicBool>, attended: bool) -> Ctx {
-        Ctx { sys, cfg, sudo: Sudo::default(), stop, attended, notes: vec![], tx, lines: 0, file: None }
+        Ctx { sys, cfg, sudo: Sudo::default(), stop, attended, notes: vec![], change: None, tx, lines: 0, file: None }
     }
 
     pub fn log_to(&mut self, file: File) {
@@ -136,6 +139,11 @@ impl Ctx {
     fn answer(&mut self, q: &Question, renames: &dyn Fn(&Sys, &Config, &str, &str) -> bool) -> Answer {
         if let Some(a) = q.routine() {
             return a;
+        }
+        if let Kind::Conflict { incoming, victim } = &q.kind
+            && self.change.as_ref().is_some_and(|(new, old)| new == incoming && old == victim)
+        {
+            return Answer::Yes;
         }
         if let Kind::Conflict { incoming, victim } = &q.kind
             && renames(&self.sys, &self.cfg, incoming, victim)

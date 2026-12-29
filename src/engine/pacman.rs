@@ -250,6 +250,12 @@ pub fn field(info: &str, name: &str) -> Vec<String> {
     found
 }
 
+/// One field of `pacman -Si` as it is.
+pub fn value(info: &str, name: &str) -> String {
+    let line = info.lines().filter_map(|l| l.split_once(" : ")).find(|(k, _)| k.trim() == name);
+    line.map(|(_, v)| v.trim().to_string()).unwrap_or_default()
+}
+
 /// Installed packages that pin a version of a dependency other than the installed one, so
 /// upgrading them would fail. Only the pairs the user configured are looked at.
 pub fn mismatched(sys: &Sys, cfg: &Config) -> Vec<String> {
@@ -315,11 +321,12 @@ pub fn locked(sys: &Sys) -> Option<String> {
 
 // ── The upgrade ────────────────────────────────────────────────────────────
 
-/// Upgrades the repository packages. `leave` are the ones not to touch. Err says why it failed.
-pub fn upgrade(ctx: &mut Ctx, leave: &[String], report: &mut Report) -> Result<(), String> {
+/// Upgrades the repository packages. `leave` are the ones not to touch, and `more` how many other
+/// transactions the phase has after this one. Err says why it failed.
+pub fn upgrade(ctx: &mut Ctx, leave: &[String], more: usize, report: &mut Report) -> Result<(), String> {
     let from = localdb::log_size(&ctx.sys);
     let ranked = rank_mirrors(ctx);
-    let mut end = transaction(ctx, leave, ranked);
+    let mut end = transaction(ctx, leave, more, ranked);
     snapshots::read(&end.lines, &mut report.snapshots);
     let mut why = (!end.ok()).then(|| diagnose(&end.lines));
     // Two failures have a known way out, tried once.
@@ -330,11 +337,25 @@ pub fn upgrade(ctx: &mut Ctx, leave: &[String], report: &mut Report) -> Result<(
     };
     if again {
         ctx.say(&t!("Trying again", "Vuelvo a probar"));
-        end = transaction(ctx, leave, false);
+        end = transaction(ctx, leave, more, false);
         snapshots::read(&end.lines, &mut report.snapshots);
         why = (!end.ok()).then(|| diagnose(&end.lines));
     }
-    // pacman's own log is the only account that also counts what was done before a failure.
+    account(ctx, from, report);
+    match why {
+        None => Ok(()),
+        Some(f) => {
+            let (reason, advice) = (f.reason(), f.advice());
+            ctx.say(&format!("{reason}. {advice}"));
+            report.notes.push(advice);
+            Err(reason)
+        }
+    }
+}
+
+/// Adds to the report what pacman has done since a point of its log, which is the only account that
+/// also counts what was done before a failure.
+pub fn account(ctx: &Ctx, from: u64, report: &mut Report) {
     for e in localdb::log_since(&ctx.sys, from) {
         match e.action {
             Action::Removed => report.removed.push(e.change),
@@ -343,15 +364,6 @@ pub fn upgrade(ctx: &mut Ctx, leave: &[String], report: &mut Report) -> Result<(
                 ctx.package(Phase::Repos, &e.change.name, Progress::Done);
                 report.repos.push(e.change);
             }
-        }
-    }
-    match why {
-        None => Ok(()),
-        Some(f) => {
-            let (reason, advice) = (f.reason(), f.advice());
-            ctx.say(&format!("{reason}. {advice}"));
-            report.notes.push(advice);
-            Err(reason)
         }
     }
 }
@@ -372,12 +384,13 @@ fn rank_mirrors(ctx: &mut Ctx) -> bool {
     ok
 }
 
-fn transaction(ctx: &mut Ctx, leave: &[String], refresh: bool) -> Ended {
+fn transaction(ctx: &mut Ctx, leave: &[String], more: usize, refresh: bool) -> Ended {
     let mut cmd = Sudo::cmd(&ctx.sys, "pacman").arg(if refresh { "-Syyu" } else { "-Syu" }).args(["--color", "never"]);
     if !leave.is_empty() {
         cmd = cmd.arg(format!("--ignore={}", leave.join(",")));
     }
     let mut f = Follow::new(Phase::Repos);
+    f.part = (0.0, 1.0 / (more + 1) as f64);
     ctx.pty(&cmd, |ctx, line| f.line(ctx, line))
 }
 
@@ -388,11 +401,17 @@ pub struct Follow {
     /// The packages are in place, and what is left are the hooks.
     after: bool,
     told: bool,
+    /// The part of the phase this transaction is: where it begins and how long it is.
+    pub part: (f64, f64),
 }
 
 impl Follow {
     pub fn new(phase: Phase) -> Follow {
-        Follow { phase, targets: vec![], after: false, told: false }
+        Follow { phase, targets: vec![], after: false, told: false, part: (0.0, 1.0) }
+    }
+
+    fn advance(&self, ctx: &Ctx, f: f64) {
+        ctx.emit(Event::Advance(self.part.0 + self.part.1 * f));
     }
 
     pub fn line(&mut self, ctx: &Ctx, line: &str) {
@@ -422,11 +441,11 @@ impl Follow {
             Sign::Downloading { name, percent } if repos => {
                 ctx.package(self.phase, &name, if percent == 100 { Progress::Downloaded } else { Progress::Downloading(percent) })
             }
-            Sign::DownloadTotal(p) if repos => ctx.emit(Event::Advance(f64::from(p) / 100.0 * 0.5)),
+            Sign::DownloadTotal(p) if repos => self.advance(ctx, f64::from(p) / 100.0 * 0.5),
             Sign::Checking { what, .. } if repos => ctx.step(check(what)),
             Sign::Package { at, of, name, percent } => {
                 if repos {
-                    ctx.emit(Event::Advance(0.5 + 0.45 * ((at.max(1) - 1) as f64 + f64::from(percent) / 100.0) / of.max(1) as f64));
+                    self.advance(ctx, 0.5 + 0.45 * ((at.max(1) - 1) as f64 + f64::from(percent) / 100.0) / of.max(1) as f64);
                 }
                 let removing = line.contains(") removing ");
                 ctx.step(if removing { t!("removing {name}", "quitando {name}") } else { t!("installing {name}", "instalando {name}") });
@@ -437,7 +456,7 @@ impl Follow {
             Sign::Hook { at, of, what } => {
                 // The ones that go before, such as the snapshot, say nothing of how far it is.
                 if repos && self.after {
-                    ctx.emit(Event::Advance(0.95 + 0.05 * at as f64 / of.max(1) as f64));
+                    self.advance(ctx, 0.95 + 0.05 * at as f64 / of.max(1) as f64);
                 }
                 ctx.step(format!("{at}/{of} · {what}"));
             }

@@ -21,7 +21,11 @@ settings of the version in Bash are copied over.
   signing keys and choices between providers are asked in a window.
 - **`.pacnew` files** can be compared and settled: keep yours, use the new one
   with a copy of yours, or edit both. Before replacing a file the computer needs
-  to start, such as `mkinitcpio.conf`, it says what is at stake.
+  to start, such as `mkinitcpio.conf`, or a `pacman.conf` without your
+  repositories, it says what would be lost.
+- **`prefer_repos`** changes what came from the AUR for what the repositories
+  have, even if it is older or has another name: `rustdesk-bin` for `rustdesk`.
+  Off by default, and `keep` protects the ones that stay.
 - **Arch Linux news** published since the last upgrade stop the countdown.
 - **History** of every run, and a search through everything pacman has done.
 - **Snapshots** made by snap-pac are named in the summary, with the way back.
@@ -44,6 +48,8 @@ settings of the version in Bash are copied over.
   mirrors are ranked.
 - Stopping, with `q`, Ctrl+C or by closing the terminal, waits for the current
   phase. pacman is never cut short.
+- **Firmware that needs a restart, such as the BIOS, is never ticked by itself**,
+  and no report of the computer is sent to fwupd.org.
 - The kernel in use is identified by its own modules, so the restart notice also
   works outside CachyOS.
 - Settings live in `config.toml`. Logs moved to `~/.local/state/updatelite/`.

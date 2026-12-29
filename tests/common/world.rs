@@ -68,6 +68,7 @@ impl World {
         fs::write(w.join("proc/sys/kernel/osrelease"), "7.0-1-test\n").unwrap();
         fs::write(w.join("usr/lib/modules/7.0-1-test/pkgbase"), "linux\n").unwrap();
         fs::write(w.join("repo"), "").unwrap();
+        fs::write(w.join("more"), "").unwrap();
         fs::write(w.join("var/log/pacman.log"), "").unwrap();
         let home = w.join("home");
         let env = [

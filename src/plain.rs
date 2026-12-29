@@ -130,7 +130,9 @@ fn preview(p: &Preview, paper: &Paper) {
 
 /// "21 updates · 345 MiB to download"
 pub fn plan(p: &Preview) -> String {
+    let waiting = Phase::ALL.iter().any(|x| !p.items(*x).is_empty());
     let mut parts = vec![match p.updates() {
+        0 if waiting => t!("nothing is ticked", "no hay nada marcado"),
         0 => t!("everything is up to date", "todo está al día"),
         n => count(n, &t!("update", "actualización"), &t!("updates", "actualizaciones")),
     }];

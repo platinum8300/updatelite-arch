@@ -1,10 +1,11 @@
 //! Looking at everything before proposing anything. Nothing here changes the system.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::mpsc::Sender;
 
 use super::localdb::{self, Installed};
-use super::{Check, Event, Item, Phase, Preview, aur, cleanup, firmware, flatpak, news, pacman, pacnew};
+use super::{Check, Event, Item, Phase, Preview, aur, cleanup, firmware, flatpak, news, pacman, pacnew, prefer};
 use crate::config::Config;
 use crate::i18n::{self, count, size};
 use crate::sys::Sys;
@@ -94,6 +95,17 @@ pub fn all(sys: &Sys, cfg: &Config, retry: bool, tx: &Sender<Event>) -> Preview 
             Found::Nothing(_) => {}
         }
     }
+    // What is going to come from the repositories is not built from the AUR first.
+    let own = &p.repos;
+    p.aur.retain(|a| !own.iter().any(|i| i.instead.as_ref() == Some(&a.name)));
+    let waiting: Vec<String> = p.firmware.iter().filter(|i| i.restart).map(|i| format!("{} {}", i.name, i.new)).collect();
+    if !waiting.is_empty() {
+        let list = waiting.join(", ");
+        p.notices.push(t!(
+            "Firmware that needs a restart, only if you tick it: {list}",
+            "Firmware que pide reiniciar, solo si lo marcas: {list}"
+        ));
+    }
     p
 }
 
@@ -172,15 +184,30 @@ fn repos(sys: &Sys, cfg: &Config, installed: &HashMap<String, Installed>) -> Res
         return Err(why.trim_start_matches("==> ").trim_start_matches("ERROR: ").to_string());
     }
     let mut items: Vec<Item> = o.out.lines().filter(|l| !l.ends_with(']')).filter_map(read_update).collect();
-    if items.is_empty() {
-        return Ok((items, notices));
+    let db = fresh.then_some(copy.as_path());
+    if !items.is_empty() {
+        whole(sys, cfg, installed, &mut items, db);
     }
+    let own = prefer::pending(sys, cfg, installed, &items, db);
+    if !own.is_empty() {
+        let list = own.iter().map(|i| match &i.instead {
+            Some(old) if *old != i.name => format!("{old} → {}", i.name),
+            _ => format!("{} {}", i.name, i.new),
+        });
+        let list = list.collect::<Vec<_>>().join(", ");
+        notices.push(t!("From the repositories instead of the AUR: {list}", "De los repositorios en lugar del AUR: {list}"));
+    }
+    items.extend(own);
+    Ok((items, notices))
+}
 
+/// Completes the list with what pacman would really do.
+fn whole(sys: &Sys, cfg: &Config, installed: &HashMap<String, Installed>, items: &mut Vec<Item>, db: Option<&Path>) {
     // The whole transaction as pacman would do it: repository and size of each package, and also
     // the new ones it brings.
     let mut print = sys.cmd("pacman").args(["-Sup", "--noconfirm", "--color", "never", "--print-format", "%n\t%v\t%r\t%s"]);
-    if fresh {
-        print = print.arg("--dbpath").arg(&copy);
+    if let Some(db) = db {
+        print = print.arg("--dbpath").arg(db);
     }
     let plan = print.capture();
     for l in plan.out.lines() {
@@ -209,7 +236,6 @@ fn repos(sys: &Sys, cfg: &Config, installed: &HashMap<String, Installed>) -> Res
             i.hold = Some(t!("needs another version of a dependency", "necesita otra versión de una dependencia"));
         }
     }
-    Ok((items, notices))
 }
 
 /// `name 1.0-1 -> 2.0-1`

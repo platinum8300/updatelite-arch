@@ -193,6 +193,9 @@ fn phase_note(app: &App, p: Phase) -> (String, Color) {
                 (parts.join(" · "), theme::CYAN)
             }
             _ if held > 0 && chosen == 0 => (count(held, &tr!("held back", "retenido"), &tr!("held back", "retenidos")), theme::PINK_HI),
+            _ if chosen == 0 && !items.is_empty() => {
+                (count(items.len(), &tr!("not ticked", "sin marcar"), &tr!("not ticked", "sin marcar")), theme::MUTED)
+            }
             _ if chosen == 0 => (tr!("up to date", "al día"), theme::MUTED),
             Phase::Repos if app.preview.download() > 0 => (format!("{chosen} · {}", size(app.preview.download())), theme::CYAN),
             _ => (chosen.to_string(), theme::CYAN),
@@ -366,7 +369,7 @@ fn list(app: &mut App, buf: &mut Buffer, area: Rect, items: &[Item], phase: Phas
     let total = area.width as usize;
     let name_w = items.iter().map(|i| i.name.chars().count()).max().unwrap_or(0).clamp(8, (total * 2 / 5).max(12));
     // The versions matter more than where they come from.
-    let source_w = if total >= if running { 90 } else { 74 } && phase != Phase::Flatpak {
+    let source_w = if total >= if running { 90 } else { 74 } && !matches!(phase, Phase::Flatpak | Phase::Firmware) {
         items.iter().filter(|i| i.source != i.name).map(|i| i.source.chars().count()).max().unwrap_or(0).min(16)
     } else {
         0
@@ -412,7 +415,11 @@ fn list(app: &mut App, buf: &mut Buffer, area: Rect, items: &[Item], phase: Phas
                 }
                 v
             }
-            None => versions(&i.old, &i.new, middle),
+            None => {
+                let from = i.instead.as_ref().filter(|o| **o != i.name).map(|o| format!("{o} ")).unwrap_or_default();
+                let v = versions(&i.old, &i.new, middle);
+                if from.chars().count() + width(&v) <= middle { [vec![t(from, theme::MUTED)], v].concat() } else { v }
+            }
         };
         let gap = middle.saturating_sub(width(&mid));
         l.extend(mid);

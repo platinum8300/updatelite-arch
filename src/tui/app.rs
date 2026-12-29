@@ -86,6 +86,8 @@ pub enum Window {
         typed: String,
         reply: Reply,
     },
+    /// sudo is looking at the password.
+    Trying,
     /// Leave in the middle of a run.
     Leave {
         at: usize,
@@ -378,6 +380,9 @@ impl App {
             }
             Event::Ready(p) => self.ready(*p),
             Event::Phase(p, s) => {
+                if matches!(self.window, Window::Trying) {
+                    self.window = Window::None;
+                }
                 if s == Status::Running {
                     self.live.phase_started = self.time;
                     self.live.advance = 0.0;
@@ -673,8 +678,9 @@ impl App {
             let on = !self.preview.orphans.iter().all(|o| o.selected);
             self.preview.orphans.iter_mut().for_each(|o| o.selected = on);
         } else if let Some(l) = self.preview.items_mut(phase) {
-            let on = !l.iter().filter(|i| i.hold.is_none()).all(|i| i.selected);
-            l.iter_mut().filter(|i| i.hold.is_none()).for_each(|i| i.selected = on);
+            // Firmware that needs a restart is ticked one by one, and never along with the rest.
+            let on = !l.iter().filter(|i| i.hold.is_none() && !i.restart).all(|i| i.selected);
+            l.iter_mut().filter(|i| i.hold.is_none() && !(on && i.restart)).for_each(|i| i.selected = on);
         }
     }
 
@@ -901,6 +907,7 @@ impl App {
                 KeyCode::Enter => match reply {
                     Reply::Run(tx) => {
                         let _ = tx.send(Some(Secret::new(typed)));
+                        self.window = Window::Trying;
                     }
                     Reply::Pacnew(act) => {
                         let p = Secret::new(typed);
@@ -932,6 +939,9 @@ impl App {
                 }
                 _ => self.window = Window::Password { retry, typed, reply },
             },
+            // sudo takes two seconds to say no. Whoever is already typing the next one is not giving
+            // orders: a password can have a q.
+            Window::Trying => self.window = Window::Trying,
             Window::Leave { at } => match code {
                 KeyCode::Enter if at == 0 => {
                     self.stop();

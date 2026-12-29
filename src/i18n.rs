@@ -94,6 +94,13 @@ pub fn size(bytes: u64) -> String {
     format!("{text} {unit}")
 }
 
+/// The other way round, from what pacman prints: `20.07 MiB`.
+pub fn bytes(text: &str) -> Option<u64> {
+    let (n, unit) = text.trim().split_once(' ')?;
+    let power = ["B", "KiB", "MiB", "GiB", "TiB"].iter().position(|u| *u == unit)?;
+    Some((n.parse::<f64>().ok()? * 1024f64.powi(power as i32)) as u64)
+}
+
 pub fn duration(seconds: i64) -> String {
     let s = seconds.max(0);
     match (s / 3600, s / 60 % 60, s % 60) {

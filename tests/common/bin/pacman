@@ -70,8 +70,24 @@ case $1 in
     -Qq) ver "$2" > /dev/null && echo "$2" ;;
     -Qqp) sed -n 1p "$2" ;;
     -Qoq) exit 1 ;;
-    -Si) cat "$W/info/$2" 2>/dev/null ;;
-    -S) touch "$W/keys-renewed" ;;
+    -Si) cat "$W/info/${2#*/}" 2>/dev/null ;;
+    -Sl) # "more" has what the repositories have and no upgrade brings: name version repo [victim]
+        while read -r n v r s; do echo "$r $n $v"; done < "$W/repo"
+        while read -r n v r victim; do echo "$r $n $v"; done < "$W/more" ;;
+    -S)
+        for t; do :; done
+        case $t in */*) ;; *) touch "$W/keys-renewed"; exit 0 ;; esac
+        while read -r n v r victim <&3; do
+            [ "$r/$n" = "$t" ] || continue
+            if [ -n "$victim" ]; then
+                printf ':: %s-%s and %s-1.0-1 are in conflict. Remove %s? [y/N] ' "$n" "$v" "$victim" "$victim"
+                read -r a
+                case $a in [yY]*) ;; *) echo "error: unresolvable package conflicts detected"; exit 1 ;; esac
+            fi
+            [ -f "$W/breaks-$n" ] && { echo "error: failed to commit transaction (conflicting files)"; exit 1; }
+            [ -n "$victim" ] && { old=$(ver "$victim"); drop "$victim"; log "removed $victim ($old)"; }
+            move "$n" "$v"
+        done 3< "$W/more" ;;
     -U)
         shift 3
         printf ':: Proceed with installation? [Y/n] '; read -r a
