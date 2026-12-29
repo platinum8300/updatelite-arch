@@ -1,6 +1,6 @@
 [package]
 name = "updatelite"
-version = "3.0.0"
+version = "3.0.1"
 edition = "2024"
 rust-version = "1.89"
 description = "System maintenance for Arch Linux and CachyOS, in one neon terminal"
