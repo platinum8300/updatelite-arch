@@ -18,7 +18,14 @@ use crate::sys::Sys;
 use crate::t;
 
 /// Only one at a time. The system lets go of it when the program ends, however it ends.
-pub struct Lock(#[allow(dead_code)] File);
+pub struct Lock(File);
+
+/// Closing the file is not enough: a program that is starting has a copy of it for a moment.
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
 
 impl Lock {
     pub fn take(sys: &Sys) -> Option<Lock> {
@@ -143,4 +150,22 @@ fn look_around(ctx: &Ctx, services_too: bool, r: &mut Report) {
 fn log_of(path: &Path) -> Vec<String> {
     let text = std::fs::read(path).unwrap_or_default();
     String::from_utf8_lossy(&text).lines().filter(|l| !l.starts_with('▸')).map(Into::into).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lock_ends_with_its_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let sys = Sys { state: dir.path().into(), ..Sys::real() };
+        let lock = Lock::take(&sys).unwrap();
+        assert!(Lock::take(&sys).is_none());
+        // A program that starts right now has a copy of the file for a moment.
+        let copy = lock.0.try_clone().unwrap();
+        drop(lock);
+        assert!(Lock::take(&sys).is_some());
+        drop(copy);
+    }
 }

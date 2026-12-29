@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- An update started right after another one could be refused, as if the first one
+  were still running.
+
 ## [3.0.0] - 2026-12-29
 
 Rewritten in Rust, with an interface of its own. It is a single binary, and the
